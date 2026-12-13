@@ -686,8 +686,8 @@ const VIPS=[{name:'VIP Stufe 1',t:'Du kannst schwimmen, darfst goldene VIP-Karot
 const LAGER_SPAWN={x:16,z:67,yaw:Math.PI/2};
 const BAGS=[['Hosentasche',500,0],['Beutel',2500,200],['Rucksack',10000,1500],['Großer Rucksack',50000,7000],['Truhe',250000,35000],['Schatzkiste',1e6,180000],['Tresor',1e7,800000],['Schatzkammer',1e8,7e6],['Bodenlose Tasche',Infinity,7e7]];
 const CM=[[0,1],[50,1.01],[500,1.5],[15000,2.5],[50000,4],[100000,6],[250000,8],[1e6,10],[14e6,15],[36e6,25],[70e6,35],[150e6,50],[500e6,100]];   // ab 15×: Mieper-Update 9.12. (Erfinder; 14 Mio war unsicher)
-const XM=[[0,1],[500,1.1],[1500,1.2],[5000,1.3],[10000,1.4],[20000,1.5],[100000,1.65],[250000,1.8],[500000,2],[1e6,2.25],[1e7,2.5],[1e8,3],[50e6,150],[125e6,300],[300e6,400],[600e6,650],[1e9,700],[2.5e9,1000]];   // Vorschlag 2.12.: kleinere Stufen; ab 150×: Erfinder 9.12. (mods/faehig.js)
-const WORKERS=[[50000,50],[150000,200],[300000,500],[500000,1250],[725000,2500],[1e6,5000],[2.5e6,10000],[5e6,25000],[7.5e6,30000],[15e6,50000],[30e6,75000],[50e6,115000],[75e6,225000],[115e6,300000],[150e6,500000]];   // Männchen 9 bis 15: Mieper-Update 9.12. (Erfinder)
+const XM=[[0,1],[500,1.1],[1500,1.2],[5000,1.3],[10000,1.4],[20000,1.5],[100000,1.65],[250000,1.8],[500000,2],[1e6,2.25],[1e7,2.5],[1e8,3],[5e8,150],[1e9,300],[2e9,400],[4e9,650],[7e9,700],[12e9,1000]];   // Vorschlag 2.12.: kleinere Stufen; ab 150×: Stufen vom Erfinder 9.12. (mods/faehig.js), Preise Vorschlag 13.12. (Balance; vorher 50 Mio bis 2,5 Mrd, 150× war billiger als 3×)
+const WORKERS=[[50000,50],[150000,130],[300000,220],[500000,320],[725000,420],[1e6,520],[2.5e6,1200],[5e6,2200],[7.5e6,3000],[15e6,5600],[30e6,11000],[50e6,16000],[75e6,23000],[115e6,34000],[150e6,42000]];   // Preise: Erfinder 9.12.; Einkommen Vorschlag 13.12. (Balance): ein Männchen zahlt sich nach etwa 17 min (Nr. 1) bis 1 h (Nr. 15) aus, vorher 5 min
 const workerPos=i=>i<8?[9.6+(i%4)*1.25,72.6+Math.floor(i/4)*4.4+(i%2)*.6]:i<12?[9.6+(i-8)*1.25,74.8+(i%2)*.3]:[14.75,72.8+(i-12)*2.1];   // Männchen 9 bis 12 in der Mitte zwischen den Reihen, 13 bis 15 rechts daneben (vor dem Feld)
 const FENCES=[{name:'Holzzaun',price:0,post:'#d9b26b',rail:'#c59850',spike:'#9b9b9b'},{name:'Steinzaun',price:500,post:'#8d9296',rail:'#74797d',spike:'#c9cdd0'},{name:'Eisenzaun',price:5000,post:'#c8d0d6',rail:'#9aa6b0',spike:'#eef2f5'},{name:'Goldzaun',price:50000,post:'#f4c430',rail:'#d39f17',spike:'#fff1a8'}];
 const ABIL=[{lv:50,name:'Auflösen',cd:70},{lv:100,name:'Einfrieren',cd:30},{lv:200,name:'2,5× Schaden',cd:80},{lv:500,name:'Unsichtbar',cd:40},{lv:5000,name:'Alle auflösen',cd:120}];
@@ -747,12 +747,12 @@ const armorHp=()=>S.armor.reduce((a,t,s)=>a+(t?Math.round(armorItem(t,s).hp*enhM
 const armorRed=()=>S.armor.reduce((a,t,s)=>a+(t?armorItem(t,s).red:0),0);
 const maxHp=()=>100+5*(S.level-1)+armorHp()+(S.hpPlus||0);
 /* Balance (Vorschlag, 2.12.): Heilung in Prozent vom Leben und Pause nach Treffern, Ausdauer wächst langsamer, Essen gibt Ausdauer */
-const BAL={hpRegen:.02,hpRegenMin:5,regenPause:4,stamLv:1,stamRegen:.08,stamRegenMin:15,fedT:30,fedMul:1.6,stam:{brot:40,steak:80,obst:25,apfel:1e9,karotte:1e9}};
+const BAL={hpRegen:.02,hpRegenMin:5,regenPause:4,stamLv:1,stamRegen:.08,stamRegenMin:15,fedT:30,fedMul:1.6,stam:{brot:40,steak:80,obst:25,apfel:1e9,karotte:1e9},xpExtra:300,xpExtraMax:3e8,mgCoinMax:20};   // xpExtra, xpExtraMax, mgCoinMax: Vorschlag 13.12. (Balance)
 const stamMax=()=>Math.min(999999,100+BAL.stamLv*(S.level-1)+(S.stamPlus||0));
 const strength=()=>5+10*(S.level-1);
 const swDmg=i=>SWORDS[i].dmg,bwDmg=i=>BOWS[i].dmg;
 const damage=()=>(strength()+(S.disarmed?0:swDmg(S.sword)))*(S.disarmed?1:enhMul(enhS(S.sword)))*(P.buff>0?2.5:1)*MOD.pDmg;
-const xpNeed=()=>{const l=S.level-1;return Math.round(100+155*l+5*Math.min(l,99)**2+990*Math.max(0,l-99));};   // Vorschlag 2.12.: bis Level 100 etwa 8 bis 11 Stunden
+const xpNeed=()=>{const l=S.level-1;return Math.round(100+155*l+5*Math.min(l,99)**2+990*Math.max(0,l-99)+Math.min(BAL.xpExtraMax,BAL.xpExtra*Math.max(0,l-199)**2));};   // Vorschlag 2.12.: bis Level 100 etwa 8 bis 11 Stunden. Ab Level 200 (13.12. Balance): Extra-XP wächst, bis höchstens BAL.xpExtraMax pro Level   // Vorschlag 2.12.: bis Level 100 etwa 8 bis 11 Stunden
 const slotCount=()=>(S.level>=500?8:S.level>=200?7:S.level>=100?6:S.level>=50?5:4)+(S.slotPlus||0);
 const bagCap=()=>BAGS[S.bag][1];
 const luck=()=>S.books[4]?2:S.books[3]?1.7:S.books[2]?1.3:1;
@@ -762,6 +762,7 @@ const ARROW_X={count:()=>0,pick:()=>null};
 const arrowCount=()=>S.arrows[0]+S.arrows[1]+S.arrows[2]+(ARROW_X.count()|0);
 const burnDps=()=>Math.round(5+strength()*.1);
 const coinMul=()=>CM[S.cm][1]*(S.vipLv>=2?1.2:1)*MOD.coins;
+const mgCoinMul=()=>Math.min(coinMul(),BAL.mgCoinMax);   // Münzen aus Minispielen: der Münz-Multiplikator zählt nur bis BAL.mgCoinMax (13.12. Balance)
 const xpMul=()=>XM[S.xm][1]*(S.books[5]?5:1)*(S.vipLv>=3?1.2:1)*MOD.xp;
 const bowDamage=()=>(strength()+(S.bow>=0?bwDmg(S.bow):0))*(S.bow>=0?enhMul(enhB(S.bow)):1)*(P.buff>0?2.5:1)*MOD.pDmg*MOD.bow;
 let LX=WORLDS[0].bigLager?(WORLDS[0].lagerW||LAGER_BIG):LAGER_OLD;   // Ostrand des Lagers in der geladenen Welt (Zaun und Tor)
@@ -2202,7 +2203,7 @@ const G={TIMEK,ARROW_X,HOOK,MOD,P,M,Mesh,ZT,ZCOLS,ZFACES,WORLDS,WORLD_LV,FENCES,
   $,clamp,rnd,hash,hex,fmt,tr1,esc,tint,biped,santaHat,tileAt,groundAt,HIGH,losBlocked,inLager,onPath,LAGER_PATHS,LAGER_LAMPS,LAGER_KEEP,LAGER_OLD,LAGER_BIG,distBox,collide,
   toast,banner,floatText,puff,beep,noise,SND,addCoins,gainXp,xpNeed,maxHp,stamMax,strength,damage,bowDamage,armorHp,armorRed,luck,
   hurtZombie,killZombie,spawnFree,damagePlayer,dropCoins,dropItem,giveFood,slotCount,useStam,drain,
-  openShop,openInv,renderShop,setState,save,updateHud,buildStatic,travel,respawn,pickDrop,coinMul,xpMul,bagCap,
+  openShop,openInv,renderShop,setState,save,updateHud,buildStatic,travel,respawn,pickDrop,coinMul,mgCoinMul,xpMul,bagCap,
   matDef(id,name,col,t){MATDEF[id]={name,col,t:t||''};},mat(id,d){if(!S.mats)S.mats={};S.mats[id]=Math.max(0,(S.mats[id]||0)+(d||0));return S.mats[id];},matName(id){return(MATDEF[id]||{name:id}).name;},matCount(id){return(S.mats&&S.mats[id])||0;},
   row,price,btn,act,grp,swt,ic,pay,cp,sprite,foodIcon,swordIcon,bowIcon,armorItem,APIECES,BOOKS,arrowCount,hitSpawner,
   enh,enhMul,enhS,enhB,enhA,enhNeed,elemRes,swDmg,bwDmg,ENH:{MAX:ENH_MAX,SOFT:ENH_SOFT,RES:ENH_RES,MUL:ENH_MUL,chance:enhChance},resetSig(){hotSig='';},
@@ -2331,6 +2332,8 @@ window.MVZ={G,mod(name,fn){try{fn(G);}catch(e){console.error('Erweiterung '+name
 <script src="mods/zombiehunt2.js"></script>
 <script src="mods/zhardcore.js"></script>
 <script src="mods/zhardcore2.js"></script>
+<script src="mods/party3.js"></script>
+<script src="mods/party3b.js"></script>
 <script src="mods/diamant.js"></script>
 </body>
 </html>
