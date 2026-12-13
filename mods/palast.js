@@ -118,8 +118,10 @@ MVZ.mod('palast',function(G){
   const mul=()=>{try{return C().data().wins>0?.5:1;}catch(e){return 1;}};
   const isGuest=()=>!!(G.NET&&G.NET.guest);
   function entOpen(){try{return cstage()>=3||C().won||!!(R&&R.netOpen);}catch(e){return false;}}
-  function throneOpen(){const d=data();return cstage()>=4||!!d.legacy||!!d.done[11];}
-  function doorOpen(k){const r=ROOMS[k];if(r.kind==='fight'||r.kind==='puzzle')return !!data().done[k];return true;}
+  /* Mehrspieler (13.12.): Als Gast gilt der Stand des Gastgebers (R.netDone aus dem Stand 'st'), damit Türen bei allen gleich offen sind */
+  const doneNow=()=>R&&R.netDone&&isGuest()?R.netDone:data().done;
+  function throneOpen(){const d=data();return cstage()>=4||!!(R&&R.netDone&&isGuest()?R.netLegacy:d.legacy)||!!doneNow()[11];}
+  function doorOpen(k){const r=ROOMS[k];if(r.kind==='fight'||r.kind==='puzzle')return !!doneNow()[k];return true;}
   const allDone=()=>data().done.every(Boolean);
 
   /* ================= Laufzeit ================= */
@@ -226,7 +228,7 @@ MVZ.mod('palast',function(G){
   const mp=()=>G.shared.mp;
   const role=()=>{const m=mp();return m&&m.role;};
   function send(d){try{const m=mp();if(m&&m.send&&m.role)m.send(CH,d);}catch(e){err(e);}}
-  function snapshot(){return{a:'st',n:++R.seq,done:data().done.slice(),lev:PZ.lev.slice(),wr:PZ.wrong,cr:PZ.cr.map(c=>c.slice()),mi:PZ.mi.slice(),open:entOpen(),ev:PZ.ev,evN:PZ.evN};}
+  function snapshot(){return{a:'st',n:++R.seq,done:data().done.slice(),lg:throneOpen()?1:0,lev:PZ.lev.slice(),wr:PZ.wrong,cr:PZ.cr.map(c=>c.slice()),mi:PZ.mi.slice(),open:entOpen(),ev:PZ.ev,evN:PZ.evN};}
   function sync(){if(R&&role()==='host'&&here()){R.lastSync=0;send(snapshot());}}
   function got(d,from){
     if(!d||!R||!here())return;
@@ -235,6 +237,7 @@ MVZ.mod('palast',function(G){
     if(d.a==='sh'&&role()==='host'){const z=G.zombies.find(q=>q.nid===d.id&&q.pk&&!q.dead);if(z&&z.t.k==='CR')shieldHit(z,null);return;}
     if(d.a==='st'&&role()!=='host'){
       const dd=data();R.netOpen=!!d.open;R.gotSnap=true;
+      if(Array.isArray(d.done)&&d.done.length===12){R.netDone=d.done.map(v=>v?1:0);R.netLegacy=!!d.lg;}
       if(Array.isArray(d.done))d.done.forEach((v,i)=>{if(v&&!dd.done[i])roomDone(i,{net:true});});
       if(Array.isArray(d.lev))PZ.lev=d.lev.slice(0,4).map(v=>v|0);PZ.wrong=d.wr|0;
       if(Array.isArray(d.cr)&&d.cr.length===2)PZ.cr=d.cr.map(c=>[c[0]|0,c[1]|0]);
@@ -331,7 +334,7 @@ MVZ.mod('palast',function(G){
   const IT_GATE=item('tor',68.5,38.6,3.2,'Palasttor ansehen',()=>{G.toast(cstage()<3?'Das Palasttor ist zu. Besiege erst die vier Turmwachen!':'Das Tor ist offen.');G.beep(200,.12,'square',.04);});
   HOOK.interact.push(w=>w===IDX?IT:[]);
   function itemsTick(){
-    const d=data(),g=isGuest();
+    const d={done:doneNow(),chest:data().chest},g=isGuest();
     IT_LEV.forEach((it,i)=>{it.r=d.done[2]||PZ.lev.includes(i)?-1:it.r0;});
     IT_TAFEL.r=IT_TAFEL.r0;
     IT_CR.forEach((it,i)=>{const a=PZ.crA[i];it.x=KX+2*a[0]+1;it.z=KZ+2*a[1]+1;it.r=d.done[5]?-1:it.r0;});

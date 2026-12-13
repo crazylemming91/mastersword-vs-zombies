@@ -103,8 +103,15 @@ function bloodAmount(){
   if(D.day%BLOOD_EVERY)return 0;
   return D.hour<MORNING?sm(MORNING-D.hour):sm(D.hour-(EVENING-.5));   // wird ab 19:30 rot, verblasst ab 05:00
 }
+/* 13.12. Mehrspieler: die Uhr des Gastgebers gilt für alle in seiner Welt (Tag, Nacht, Blutmond gleichzeitig). Der Gast lässt seine Uhr dann nicht selbst laufen. */
+const NETC={ch:'clk',every:2,min:.5,
+  get(){return{d:D.day,h:Math.round(D.hour*1000)/1000,f:forced?1:0};},
+  set(v){if(!v)return;const d=Math.floor(+v.d),h=+v.h;if(d>=1)D.day=d;if(h===h)D.hour=((h%24)+24)%24;if(forced!==!!v.f){forced=!!v.f;sig='';}}};
+(G.mpStates=G.mpStates||[]).push(NETC);
+const follow=()=>!!(NETC.h&&NETC.h.got);
+(G.mpEvents=G.mpEvents||{})['clock:sleep']={fn:()=>{sleepNow();}};
 HOOK.update.push(dt=>{
-  advance(dt);
+  if(!follow())advance(dt);
   const p=phase();
   if(p!==last){last=p;if(p===2)onBlood();else if(p===1)onNight();else onMorning();}
   if(p===2){
@@ -199,6 +206,11 @@ HOOK.hud.push(st=>{
 
 /* ================= Für andere Mods und Tests ================= */
 function sleep(){
+  /* Mehrspieler: Schlafen gilt für alle (sonst stellt die Uhr des Gastgebers die Nacht gleich wieder her) */
+  try{const m=G.shared.mp;if(m&&m.gate&&phase()===1&&!forced&&m.gate('clock:sleep',[]))return true;}catch(e){}
+  return sleepNow();
+}
+function sleepNow(){
   const p=phase();
   if(p===0){G.toast('Du kannst nur nachts schlafen.');return false;}
   if(p===2||forced){G.toast('Bei Blutmond kannst du nicht schlafen!');return false;}

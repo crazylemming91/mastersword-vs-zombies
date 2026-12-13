@@ -183,8 +183,22 @@ MVZ.mod('defense',function(G){
   }
 
   /* ================= Start, Sieg, Niederlage ================= */
+  /* 13.12. Mehrspieler (mods/mp.js): Die Runde läuft nur beim Gastgeber (Wellen sind seine Zombies). Ein Gast am Signalhorn fragt den Gastgeber.
+     Geschafft: jeder Mitspieler bekommt die Belohnung der Welt (Münzen, XP, nächste Welt offen), auch wenn er sie schon einmal geschafft hat. */
+  const mpGate=(n,a,o)=>{try{const m=G.shared.mp;return !!(m&&m.gate&&m.gate(n,a,o));}catch(e){return false;}};
+  const mpRole=()=>{try{const m=G.shared.mp;return m&&m.online&&m.online()?m.role:null;}catch(e){return null;}};
+  const mpWho=id=>{try{return G.shared.mp.nameOf(id);}catch(e){return'Ein Mitspieler';}};
+  const mpSay=(n,x)=>{try{if(mpRole()==='host')G.shared.mp.syncEvent(n,x);}catch(e){}};
+  {const ME=G.mpEvents=G.mpEvents||{};
+    ME['defense:start']={allow:()=>cfgNow()&&!rd?true:'Der Gastgeber kann die Verteidigung gerade nicht starten.',
+      fn:(x,i)=>{if(mpRole()==='guest'){if(i.late)return;hideInfo();G.banner('Verteidige das Lager!');G.toast((i.mine?'Die':mpWho(i.from)+' startet die')+' Verteidigung! Hilf mit, das Lager zu schützen.');hornSound();return;}start();}};
+    ME['defense:won']={fn:(x,i)=>{if(mpRole()!=='guest')return;const c=ROUNDS[x.w];if(!c)return;const dd=D(),first=!dd.w[x.w],k=first?1:c.again,coins=Math.round(c.coins*k),xp=Math.round(c.xp*k*G.xpNeed());
+      dd.won++;dd.w[x.w]=(dd.w[x.w]||0)+1;G.S[c.flag]=true;G.addCoins(coins);G.gainXp(xp);G.banner('Lager verteidigt!');
+      G.toast('Lager verteidigt! Deine Belohnung: '+num(coins)+' Münzen und +'+fmt(xp)+' XP.');if(first)after(3,()=>G.toast('Welt '+(c.next+1)+' ist jetzt offen.'));G.save();}};
+    ME['defense:lost']={fn:()=>{if(mpRole()==='guest')G.toast('Das Haus ist zerstört. Die Verteidigung ist verloren.');}};}
   function start(){
     const c=cfgNow();if(!c||rd||G.state==='menu')return false;
+    if(mpGate('defense:start',[]))return true;
     if(G.fenceDown)G.setFence(false);
     broken=false;mine.length=0;hideInfo();
     rd={w:G.S.world,cfg:c,phase:'pause',n:1,total:c.waves,t:c.pause,beep:4,queue:[],size:0,group:2,gap:5,spawnT:0,waveT:0,side:Math.random()<.5?1:0,
@@ -231,7 +245,7 @@ MVZ.mod('defense',function(G){
   }
   function lose(){
     if(!rd)return false;
-    const dd=D();dd.lost++;
+    const dd=D();dd.lost++;mpSay('defense:lost',{});
     G.puff(8,4.5,59,[.3,.3,.32],40);G.puff(8,2,59,[.8,.62,.36],30);
     endRound();
     G.banner('Das Haus ist zerstört. Verloren!');
@@ -245,7 +259,7 @@ MVZ.mod('defense',function(G){
     if(!rd)return false;
     const c=rd.cfg,dd=D(),w=rd.w,first=!dd.w[w],k=first?1:c.again,coins=Math.round(c.coins*k),xp=Math.round(c.xp*k*G.xpNeed()),clean=!rd.fell,secs=Math.round(rd.time);
     dd.won++;dd.w[w]=(dd.w[w]||0)+1;if(clean)dd.clean++;if(!dd.best||secs<dd.best)dd.best=secs;
-    G.S[c.flag]=true;
+    G.S[c.flag]=true;mpSay('defense:won',{w});
     endRound();
     /* Münzen als Haufen im Lager */
     heaps=[];

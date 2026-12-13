@@ -158,8 +158,13 @@ MVZ.mod('weather',function(G){
     grace=0;warn=null;bolt=null;flash=0;miss=[];pf=0;acc=0;exposed=false;
   });
   HOOK.death.push(()=>{grace=GRACE;expT=0;acc=0;});
+  /* 13.12. Mehrspieler: das Wetter des Gastgebers gilt für alle in seiner Welt. Der Gast würfelt dann kein eigenes. Blitze trifft jeder bei sich. */
+  const NETW={ch:'wtr',every:2,min:.3,
+    get(){return{k:cur,b:base,l:Math.round(left)};},
+    set(v){if(!v||!KINDS[v.k])return;if(v.k!==cur)setKind(v.k,false,false);if(v.b===+v.b&&v.b!==base){base=v.b;sig='';}left=Math.max(1,+v.l||0)+5;}};
+  (G.mpStates=G.mpStates||[]).push(NETW);
   HOOK.update.push(dt=>{
-    left-=dt;if(left<=0)setKind(roll());
+    left-=dt;if(left<=0&&!(NETW.h&&NETW.h.got))setKind(roll());
     const k=KINDS[cur];
     /* Aussehen weich überblenden und auf Himmel, Licht und Nebel multiplizieren */
     const a=1-Math.exp(-dt*.9);

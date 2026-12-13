@@ -340,8 +340,14 @@ MVZ.mod('arena',function(G){
     const ev=G.shared.events&&G.shared.events.event;if(ev&&ev.id==='wanderer'&&ev.w&&ev.w.follow)return 'Bring erst den Wanderer ins Lager.';
     return '';
   }
+  /* 13.12. Mehrspieler (mods/mp.js): Startet einer die Arena, gehen alle zusammen hinein. Die Zombies rechnet der Gastgeber,
+     jeder hat seine eigene Runde (Runden-XP, Karten, Belohnung). */
+  const mpGate=(n,a,o)=>{try{const m=G.shared.mp;return !!(m&&m.gate&&m.gate(n,a,o));}catch(e){return false;}};
+  const mpWho=id=>{try{return G.shared.mp.nameOf(id);}catch(e){return'Ein Mitspieler';}};
+  (G.mpEvents=G.mpEvents||{})['arena:start']={fn:(x,i)=>{if(!i.mine){if(R)return;const w=canStart();if(w){G.toast(w==='x'?mpWho(i.from)+' ist in die Arena gegangen. Am Arena-Tor im Lager kannst du nachkommen.':w);return;}G.toast(mpWho(i.from)+' geht in die Arena. Du kommst mit!');}start();}};
   function start(){
     const why=canStart();if(why){if(why!=='x'){G.toast(why);G.SND.no();}return false;}
+    if(mpGate('arena:start',[]))return true;
     hideInfo();
     const S=G.S,dd=D(),from=S.world;
     dd.from=from;dd.run=1;dd.runs=(dd.runs||0)+1;dd.seen=true;S.maps[idx]=true;

@@ -31,9 +31,20 @@ MVZ.mod('jobs',function(G){
     const pool=opts.filter(o=>{if(o[0]==='bring'&&o[2]&&o[2].startsWith('z_')&&!(G.shared.cookbook&&G.shared.cookbook.data().found[o[2]]))return false;if(o[0]==='cook'&&!G.shared.cookbook)return false;if(o[0]==='fish'&&!G.shared.fishing)return false;return o[0]+(o[2]||'')!==last;});
     const o=(pool.length?pool:opts)[Math.floor(Math.random()*(pool.length||opts.length))];
     const n=o[0]==='bring'?o[1]:Math.max(1,Math.round(o[1]*scale()));
-    const j={k:o[0]+(o[2]||''),type:o[0],m:o[2]||'',n,base:o[0]==='bring'?0:KIND[o[0]].stat()};d.list[i]=j;return j;}
+    const j={k:o[0]+(o[2]||''),type:o[0],m:o[2]||'',n,base:o[0]==='bring'?0:KIND[o[0]].stat()};d.list[i]=j;mpShare(i,j);return j;}
+  /* 13.12. Mehrspieler (mods/mp.js): Ein neuer Auftrag gilt für alle Mitspieler (gleicher Auftrag beim selben Dorfbewohner).
+     Zählt der Auftrag etwas (Zombies, Spawner, Kochen, Fische), zählen die Fänge aller zusammen. Abgeben und Belohnung holt sich jeder bei seinem Dorfbewohner.
+     „Bring mir …“ bleibt eigenes Material. Ein schon fertiger eigener Auftrag wird nicht ersetzt. */
+  function mpShare(i,j){try{const m=G.shared.mp;if(!m||!m.online||!m.online()||m.inEvent)return;j.tid=Math.random().toString(36).slice(2,8);j.team=1;
+    m.syncEvent('jobs:new',{i,k:j.k,type:j.type,m:j.m,n:j.n,tid:j.tid},{keep:'jobs:'+i});}catch(e){}}
+  (G.mpEvents=G.mpEvents||{})['jobs:new']={fn:(x,info)=>{if(info.mine||!KIND[x.type]||!(x.i>=0&&x.i<WANT.length))return;const d=data(),cur=d.list[x.i];
+    if(cur&&cur.tid===x.tid)return;if(cur&&progress(cur)>=cur.n)return;
+    const j={k:String(x.k),type:x.type,m:String(x.m||''),n:Math.max(1,x.n|0),base:x.type==='bring'?0:KIND[x.type].stat(),tid:String(x.tid||''),team:1};d.list[x.i]=j;
+    if(!info.late&&freed(x.i))G.toast('Gemeinsamer Auftrag für '+story().villagers[x.i].name+': '+text(j));}};
   const job=i=>{const d=data();if(!d.list[i])newJob(i);return d.list[i];};
-  function progress(j){if(j.type==='bring')return Math.min(j.n,G.matCount(j.m));return Math.max(0,Math.min(j.n,KIND[j.type].stat()-j.base));}
+  function progress(j){if(j.type==='bring')return Math.min(j.n,G.matCount(j.m));let v=Math.max(0,Math.min(j.n,KIND[j.type].stat()-j.base));
+    if(j.team&&j.tid)try{const m=G.shared.mp;if(m&&m.teamSum)v=m.teamSum('job:'+j.tid,v);}catch(e){}   // 13.12.: alle zusammen
+    return Math.min(j.n,v);}
   const text=j=>KIND[j.type].t(j.n,j.m);
   function reward(){const lv=G.S.level;return{coins:Math.round(80*Math.pow(lv,1.35))+200,xp:Math.round(G.xpNeed()*.25)};}
   function talk(i){ // von story.js beim Gespräch gerufen, gibt den Zusatz-Text zurück

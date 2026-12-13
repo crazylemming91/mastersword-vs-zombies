@@ -438,7 +438,7 @@ body.touch #bfOv .bfSkip{bottom:calc(10vh/2 - 19px);height:38px;font-size:15px;r
       if(queue.length<3&&!queue.some(q=>q.info.id===info.id&&q.kind===kind))queue.push(c);return true;
     }
     const b=blocked();
-    if(b){if(kind==='a'&&!ex.remote&&pend.length<4)pend.push({c,until:now()+CFG.wait});return false;}
+    if(b){if(kind==='a'&&pend.length<4&&!(ex.remote&&pend.some(q=>q.c.info.id===info.id)))pend.push({c,until:now()+CFG.wait});return false;}   // 13.12.: auch Szenen vom Gastgeber warten kurz (Gast hatte gerade ein Fenster offen)
     begin(c);return true;
   }
 

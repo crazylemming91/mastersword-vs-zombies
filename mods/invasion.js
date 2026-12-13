@@ -252,14 +252,15 @@ MVZ.mod('invasion',function(G){
   function setupSection(n){
     for(const z of G.zombies)if(z.iv)z.dead=true;
     G.drops.length=0;fx.length=0;
-    R.sec=n;R.F=makeSection(n);R.dref=Math.max(R.dref,baseDmg());R.href=Math.max(R.href,G.maxHp());quitT=0;
+    R.sec=n;R.F=makeSection(n);R.rid=(Math.random()*1e9)|0;R.dref=Math.max(R.dref,baseDmg());R.href=Math.max(R.href,G.maxHp());quitT=0;
     const dd=D();dd.best=Math.max(dd.best||0,n+1);dd.last=n+1;
     setFix();try{G.refresh();}catch(e){err(e);}
     const s=STARTS[n];P.x=s.x;P.z=s.z;P.y=0;P.vy=0;P.yaw=s.yaw;P.pitch=0;P.kx=P.kz=0;P.protect=Math.max(P.protect,2.5);
     barSig='';texts();
     G.banner('Abschnitt '+(n+1)+': '+NAMES[n]);
     later.push([1,()=>{if(on()&&R.sec===n)G.toast(R.F.intro);}]);
-    if(n===1){const F=R.F;spawnMix({RZ:4},{ivD:1},cellSpot(D_START));F.t=0;}
+    if(n===1&&!hostHereI()){const F=R.F;spawnMix({RZ:4},{ivD:1},cellSpot(D_START));F.t=0;}
+    if(leadHereI())pushI(true);
     G.beep(220,.2,'sawtooth',.05,-60);setTimeout(()=>G.beep(330,.25,'square',.05),160);
   }
   function complete(){
@@ -272,15 +273,17 @@ MVZ.mod('invasion',function(G){
     if(R.sec<3){G.banner('Geschafft!');G.toast('Ein Riss-Tor ist offen. Geh hindurch zum nächsten Abschnitt.');}
     G.save();
   }
-  function next(){
-    if(!on()||!R.F.done||G.state!=='play')return false;
-    if(R.sec>=3){leave(true);return true;}
+  function next(net){
+    if(!on()||!R.F.done||(G.state!=='play'&&!net))return false;
+    if(R.sec>=3){if(net)return false;leave(true);return true;}
+    if(hostHereI()&&!net){if(!R.F.asked){R.F.asked=true;isend({a:'act',k:'next',s:R.sec});G.toast('Alle gehen zusammen weiter.');}return true;}   // 13.12.: alle gehen zusammen
     setupSection(R.sec+1);return true;
   }
 
   /* ---------- Abschnitt 2: Verlies ---------- */
-  function takeKey(){
-    if(!on()||R.sec!==1||R.F.key||G.state!=='play')return false;
+  function takeKey(net){
+    if(!on()||R.sec!==1||R.F.key||(G.state!=='play'&&!net))return false;
+    if(hostHereI()&&!net){isend({a:'act',k:'key'});return true;}
     const F=R.F;F.key=true;barSig='';texts();
     G.banner('Schlüssel!');G.SND.coin();
     G.toast('Du hast den Schlüssel! Oh nein, eine Falle! Lauf zurück zum Tor oben links.');
@@ -288,8 +291,9 @@ MVZ.mod('invasion',function(G){
     G.beep(110,.5,'sawtooth',.08,-30);
     return true;
   }
-  function openGate(){
-    if(!on()||R.sec!==1||R.F.open||G.state!=='play')return false;
+  function openGate(net){
+    if(!on()||R.sec!==1||R.F.open||(G.state!=='play'&&!net))return false;
+    if(hostHereI()&&!net){if(!R.F.key){G.toast('Das Tor ist verschlossen. Den Schlüssel findest du ganz hinten im Verlies.');G.SND.no();return false;}isend({a:'act',k:'gate'});return true;}
     const F=R.F;
     if(!F.key){G.toast('Das Tor ist verschlossen. Den Schlüssel findest du ganz hinten im Verlies.');G.SND.no();return false;}
     F.open=true;G.puff((GATE.x0+GATE.x1)/2,1.2,(GATE.z0+GATE.z1)/2,[.9,.8,.3],14);G.beep(392,.15,'square',.06);
@@ -305,9 +309,10 @@ MVZ.mod('invasion',function(G){
   }
   /* ---------- Abschnitt 3: Rätsel ---------- */
   function newQ(){const F=R.F,qt=F.qT||QT;F.q=makeQ();F.qLeft=qt;F.qSec=qt;barSig='';}
-  function answer(i){
-    if(!on()||R.sec!==2||G.state!=='play')return false;
+  function answer(i,net){
+    if(!on()||R.sec!==2||(G.state!=='play'&&!net))return false;
     const F=R.F;if(F.sub!=='num'||F.done||F.lock>0)return false;
+    if(hostHereI()&&!net){isend({a:'act',k:'ans',i,q:F.q.txt});G.beep(600,.06,'square',.04);return true;}
     F.qOn=true;
     if(F.q.opts[i]===F.q.ans){F.qn++;G.beep(523+F.qn*110,.16,'square',.06);
       if(F.qn>=(F.qN||QN)){G.toast('Richtig! Die Tafel ist gelöst. Das Gitter geht auf.');nextSub();}
@@ -327,19 +332,32 @@ MVZ.mod('invasion',function(G){
     else{complete();return;}
     G.SND.quest();barSig='';refresh();texts();
   }
-  function turn(k){
-    if(!on()||R.sec!==2||G.state!=='play')return false;
+  function turn(k,net){
+    if(!on()||R.sec!==2||(G.state!=='play'&&!net))return false;
     const F=R.F;if(F.sub!=='mir'||F.done)return false;
     const m=F.mir[k];if(!m)return false;
+    if(hostHereI()&&!net){isend({a:'act',k:'turn',j:k});m.fl=.3;G.beep(600+k*60,.08,'triangle',.05);return true;}
     m.s=1-m.s;m.fl=.3;F.beam=trace(F);F.hitT=0;G.beep(600+k*60,.08,'triangle',.05);barSig='';
     if(F.beam.key===F.target){G.toast('Das Licht trifft den Kristall!');G.beep(880,.3,'sine',.06,300);}
     return true;
   }
   const onPlate=p=>hyp(P.x-p.x,P.z-p.z)<1.1&&P.y<.6;
-  function plateW(p){return p.st+(onPlate(p)?P_WEIGHT:0);}
+  /* 13.12.: auch Mitspieler auf den Platten wiegen 2 (vorher zählte nur der Gastgeber selbst) */
+  function plateW(p){let w=p.st+(onPlate(p)?P_WEIGHT:0);try{if(roleI()==='host'&&G.NET&&G.NET.remotes)for(const r of G.NET.remotes)if(r&&r.alive!==false&&hyp(r.x-p.x,r.z-p.z)<1.1&&(r.y||0)<.6)w+=P_WEIGHT;}catch(e){}return w;}
+  /* Gast: Steine tragen bleibt auf dem eigenen Gerät, Haufen und Platten zählt der Gastgeber */
+  function guestStone(k,i){const F=R.F;
+    if(k==='pile'){if(F.carry){F.carry=false;isend({a:'act',k:'pile',c:1});G.beep(300,.08,'square',.04);}
+      else if(F.pile>0){F.carry=true;F.pile--;isend({a:'act',k:'pile',c:0});G.beep(400,.08,'square',.04);}
+      else{G.toast('Hier liegen keine Steine mehr. Nimm einen von einer Platte.');G.SND.no();return false;}}
+    else{const p=F.pl[i];if(!p)return false;
+      if(F.carry){F.carry=false;p.st++;isend({a:'act',k:'plate',i,c:1});G.beep(520,.1,'square',.05);}
+      else if(p.st>0){p.st--;F.carry=true;isend({a:'act',k:'plate',i,c:0});G.beep(400,.08,'square',.04);}
+      else{G.toast('Erst einen Stein vom Haufen nehmen.');G.SND.no();return false;}}
+    barSig='';texts();return true;}
   function pile(){
     if(!on()||R.sec!==2||G.state!=='play')return false;
     const F=R.F;if(F.sub!=='wgt'||F.done)return false;
+    if(hostHereI())return guestStone('pile');
     if(F.carry){F.carry=false;F.pile++;G.beep(300,.08,'square',.04);}
     else if(F.pile>0){F.carry=true;F.pile--;G.beep(400,.08,'square',.04);}
     else{G.toast('Hier liegen keine Steine mehr. Nimm einen von einer Platte.');G.SND.no();return false;}
@@ -348,6 +366,7 @@ MVZ.mod('invasion',function(G){
   function plate(i){
     if(!on()||R.sec!==2||G.state!=='play')return false;
     const F=R.F,p=F.pl[i];if(F.sub!=='wgt'||F.done||!p)return false;
+    if(hostHereI())return guestStone('plate',i);
     if(F.carry){F.carry=false;p.st++;G.beep(520,.1,'square',.05);}
     else if(p.st>0){p.st--;F.carry=true;G.beep(400,.08,'square',.04);}
     else{G.toast('Erst einen Stein vom Haufen nehmen.');G.SND.no();return false;}
@@ -366,9 +385,10 @@ MVZ.mod('invasion',function(G){
     G.banner('Schild!');G.toast(BOSS.name+' hat einen Schild! Zerschlag die 3 Kristalle mit dem Schwert.');
     G.beep(180,.6,'sawtooth',.07,200);
   }
-  function hitPylon(k){
+  function hitPylon(k,net){
     if(!on()||R.sec!==3)return false;
     const F=R.F,p=F.py[k];if(!F.shielded||!p||p.hp<=0)return false;
+    if(hostHereI()&&!net){isend({a:'act',k:'py',j:k});p.fl=.2;G.beep(700,.1,'square',.05);return true;}
     p.hp--;p.fl=.2;G.puff(p.x,1.4,p.z,[.8,.4,1],8);G.beep(700,.1,'square',.05);
     if(p.hp<=0){G.noise(.3,.25,2000);refresh();
       if(F.py.every(q=>q.hp<=0)){F.shielded=false;barSig='';const z=F.z;
@@ -408,6 +428,82 @@ MVZ.mod('invasion',function(G){
     for(let i=0;i<5;i++)setTimeout(()=>G.beep([392,494,587,784,988][i],i===4?.6:.14,'square',.06),i*130);
     complete();reward();
   }
+
+  /* ================= 13.12.: Mehrspieler im Riss (Kanal 'ivs') =================
+     Vorher lief der Riss auf jedem Gerät für sich: eigene Wellen, eigene Zahlen-Tafel, eigene Spiegel und Platten.
+     Die Zombies des Gasts entfernte mp.js, die Spiegel-Zombies des Gastgebers entfernte dieser Mod beim Gast: der Gast
+     kam nie weiter. Jetzt führt der Gastgeber: er schickt Abschnitt und Rätsel-Stand, der Gast schickt Antworten, Spiegel,
+     Steine, Schlüssel, Tor, Pylonen und „weiter“. Alle gehen zusammen in den nächsten Abschnitt (Vorschlag).
+     Mitspieler auf den Platten wiegen mit. Den Sieg bekommt jeder selbst. Gastgeber weg: der Abschnitt beginnt für den Gast neu. */
+  const ICH='ivs';
+  const roleI=()=>{try{const m=G.shared.mp;return m&&m.role||null;}catch(e){return null;}};
+  const hostHereI=()=>!!(G.NET&&G.NET.guest)&&on();
+  const leadHereI=()=>roleI()==='host'&&on()&&!!(G.NET&&G.NET.remotes&&G.NET.remotes.length);
+  function isend(d,latest){try{const m=G.shared.mp;if(m&&m.role&&m.send)m.send(ICH,d,latest?{latest:true}:undefined);}catch(e){}}
+  const bodiesI=()=>{const o=[{x:P.x,z:P.z}];try{if(roleI()==='host'&&G.NET&&G.NET.remotes)for(const r of G.NET.remotes)if(r&&r.alive!==false)o.push({x:r.x,z:r.z});}catch(e){}return o;};
+  let iSig='',iAge=0,iT=0,iHello=0,iSyncT=0,netI=null;
+  function snapI(){const F=R.F,o={a:'st',rid:R.rid||0,s:R.sec,dn:F.done?1:0};
+    if(R.sec===0)o.wv=F.wave;
+    else if(R.sec===1){o.k=F.key?1:0;o.o=F.open?1:0;o.am=F.amb|0;}
+    else if(R.sec===2){Object.assign(o,{sub:F.sub,si:F.subI,q:[F.q.a,F.q.b,F.q.op,F.q.ans,F.q.opts],qn:F.qn,qN:F.qN,ql:Math.round(F.qLeft*10)/10,qo:F.qOn?1:0,lk:F.lock>0?1:0,
+      src:F.src,mir:F.mir.map(m=>[m.i,m.j,m.s]),tg:F.target,tx:F.tx,tz:F.tz,pl:F.pl.map(p=>[p.need,p.st,p.w|0]),pile:F.pile});}
+    else{o.sh=F.shielded?1:0;o.py=(F.py||[]).map(p=>[p.x,p.z,p.hp]);}
+    return o;}
+  function pushI(force){
+    if(!leadHereI()||!R.F)return;const st=snapI(),sig=JSON.stringify(st);
+    if(!force&&sig===iSig&&iAge<1.5)return;iSig=sig;iAge=0;isend(st,!force);
+  }
+  G.mpChans=G.mpChans||{};
+  G.mpChans[ICH]=(d,from)=>{try{igot(d,from|0);}catch(e){err(e);}};
+  function igot(d,from){
+    if(!d||!on()||!R.F)return;
+    if(roleI()==='host'){
+      if(d.a==='hello'){pushI(true);return;}
+      if(d.a!=='act')return;const F=R.F;
+      if(d.k==='next'&&(d.s|0)===R.sec)next(true);
+      else if(d.k==='key')takeKey(true);
+      else if(d.k==='gate')openGate(true);
+      else if(d.k==='ans'&&R.sec===2&&F.q&&d.q===F.q.txt)answer(d.i|0,true);
+      else if(d.k==='turn')turn(d.j|0,true);
+      else if(d.k==='py')hitPylon(d.j|0,true);
+      else if(d.k==='pile'&&R.sec===2&&F.sub==='wgt'){if(d.c)F.pile++;else if(F.pile>0)F.pile--;barSig='';texts();}
+      else if(d.k==='plate'&&R.sec===2&&F.sub==='wgt'){const p=F.pl[d.i|0];if(p){if(d.c)p.st++;else if(p.st>0)p.st--;barSig='';texts();}}
+      pushI(true);return;}
+    if(d.a==='st'&&hostHereI())applyI(d);
+  }
+  function applyI(d){
+    const n=clamp(d.s|0,0,3);
+    if(!netI||netI.rid!==d.rid||R.sec!==n){
+      for(const z of G.zombies)if(z.iv&&!z.net)z.dead=true;
+      R.sec=n;R.F=makeSection(n);R.F.adopt=true;const dd=D();dd.best=Math.max(dd.best||0,n+1);dd.last=n+1;
+      const st=STARTS[n];P.x=st.x;P.z=st.z;P.y=0;P.vy=0;P.yaw=st.yaw;P.kx=P.kz=0;P.protect=Math.max(P.protect,2.5);
+      G.banner('Abschnitt '+(n+1)+': '+NAMES[n]);later.push([1,()=>{if(on()&&R.sec===n)G.toast(R.F.intro);}]);}
+    const was=netI;netI={rid:d.rid,s:n};iSyncT=0;
+    const F=R.F;
+    if(n===0)F.wave=d.wv|0;
+    else if(n===1){if(d.k&&!F.key&&was)G.toast('Ein Mitspieler hat den Schlüssel!');F.key=!!d.k;F.open=!!d.o;F.amb=d.am|0;}
+    else if(n===2){const oldSub=F.sub,oldQn=F.qn;
+      F.sub=d.sub;F.subI=d.si|0;if(Array.isArray(d.q))F.q={a:d.q[0],b:d.q[1],op:d.q[2],ans:d.q[3],opts:d.q[4],txt:d.q[0]+d.q[2]+d.q[1]+'=?'};
+      F.qn=d.qn|0;F.qN=d.qN|0;F.qLeft=+d.ql||0;F.qOn=!!d.qo;F.lock=d.lk?Q_LOCK:0;
+      F.src=d.src|0;if(Array.isArray(d.mir))F.mir=d.mir.map((m,k)=>({i:m[0]|0,j:m[1]|0,s:m[2]|0,fl:F.mir&&F.mir[k]?F.mir[k].fl:0}));F.target=d.tg;F.tx=+d.tx;F.tz=+d.tz;F.beam=trace(F);
+      if(Array.isArray(d.pl))d.pl.forEach((q,i)=>{const p=F.pl[i];if(p){p.need=q[0]|0;p.st=q[1]|0;p.w=q[2]|0;}});F.pile=Math.max(0,(d.pile|0)-(F.carry?0:0));
+      if(was&&oldSub!==F.sub){G.SND.quest();G.toast(F.sub==='mir'?'Die Tafel ist gelöst! Jetzt die Spiegel.':F.sub==='wgt'?'Das Licht trifft den Kristall! Jetzt die Platten.':'');}
+      else if(was&&F.qn>oldQn)G.beep(523+F.qn*110,.16,'square',.06);
+      else if(was&&F.qn<oldQn&&F.lock>0)G.beep(110,.4,'sawtooth',.08,-30);}
+    else{F.shielded=!!d.sh;if(Array.isArray(d.py))F.py=d.py.map((q,k)=>({x:+q[0],z:+q[1],hp:q[2]|0,fl:F.py&&F.py[k]?F.py[k].fl:0}));}
+    refresh();barSig='';texts();
+    if(d.dn&&!F.done){complete();if(n===3&&was){G.banner(BOSS.name+' besiegt!');reward();}}
+  }
+  function netTickI(dt){
+    if(hostHereI()){iHello-=dt;iSyncT+=dt;if((!netI||iSyncT>4)&&iHello<=0){iHello=2;isend({a:'hello'});}return;}
+    if(netI){netI=null;
+      /* Gastgeber weg: der Abschnitt beginnt auf meinem Gerät neu, damit niemand feststeckt */
+      if(R.F&&!R.F.done)setupSection(R.sec);
+      G.toast('Der Gastgeber ist nicht mehr im Riss. Du spielst allein weiter.');}
+    if(leadHereI()){iT+=dt;iAge+=dt;if(iT>=.2){iT=0;pushI(false);}}
+  }
+  /* 13.12.: auch wenn beim Gastgeber ein Fenster offen ist (HOOK.update ruht), geht der Stand weiter an die Gäste (mods/mp.js ruft G.mpIdle) */
+  (G.mpIdle=G.mpIdle||[]).push(dt=>{try{if(R&&leadHereI()){iT+=dt;iAge+=dt;if(iT>=.2){iT=0;pushI(false);}}}catch(e){console.error('Mod-Fehler',e);}});
 
   /* ================= Belohnung ================= */
   function pay(c){const S=G.S,room=Math.max(0,Math.floor(G.bagCap()-S.coins)),take=Math.min(room,c);if(take>0)G.addCoins(take);if(c>take){const dd=D();dd.coinsOwed=(dd.coinsOwed||0)+(c-take);}return take;}
@@ -720,13 +816,20 @@ MVZ.mod('invasion',function(G){
     MOD.fog[0]=FG[0];MOD.fog[1]=FG[1];for(let j=0;j<3;j++){MOD.sky[j]=SKY[j];MOD.light[j]=L[j];}
     if(!R){if(!back){strandT+=dt;if(strandT>1.5){strandT=0;goHome(peek().from||0);G.toast('Der Riss ist geschlossen.');}}return;}
     const Z=ZONES[R.sec];P.x=clamp(P.x,Z.x0+1,Z.x1-1);P.z=clamp(P.z,Z.z0+1,Z.z1-1);
-    for(const z of G.zombies)if(!z.iv&&!z.dead)z.dead=true;
+    for(const z of G.zombies)if(!z.iv&&!z.net&&!z.dead)z.dead=true;   // 13.12.: Spiegel-Zombies des Gastgebers (z.net) bleiben
     {const h=S.hot,sh=snap.hot;sh.length=h.length;for(let i=0;i<h.length;i++)sh[i]=h[i];snap.sel=S.sel;snap.sword=S.disarmed&&S.drop?S.drop.sword:S.sword;snap.ok=true;}
     R.hpPrev=S.hp;R.bonusPrev=S.bonus||0;
     G.FOODS[POT].heal=Math.max(1,Math.round(G.maxHp()*POT_HEAL));
     const F=R.F;F.t+=dt;
+    netTickI(dt);
     if(F.done){const e=EXITS[R.sec];if(hyp(P.x-e.x,P.z-e.z)<1.1&&P.y<1.5)next();return;}
-    MOD.regen=0;                               // keine Heilung von selbst, nur Tränke, Essen und die Belohnung nach jedem Abschnitt
+    MOD.regen=0;
+    if(hostHereI()){   // 13.12.: Gast mit Gastgeber im Riss: Ablauf, Zombies und Rätsel-Stand kommen vom Gastgeber
+      if(R.sec===1){spikes(dt);}
+      else if(R.sec===2){if(F.lock>0)F.lock-=dt;if(F.sub==='num'&&F.qOn){F.qLeft-=dt;const sc=Math.ceil(F.qLeft);if(sc!==F.qSec){F.qSec=sc;barSig='';}}
+        for(const m of F.mir||[])if(m.fl>0)m.fl-=dt;if(F.sub==='wgt'&&F.carry)MOD.pSpeed*=CARRY_SLOW;}
+      else if(R.sec===3){for(const q of F.py||[])if(q.fl>0)q.fl-=dt;}
+      return;}                               // keine Heilung von selbst, nur Tränke, Essen und die Belohnung nach jedem Abschnitt
     if(R.sec===0){
       if(countIv('ivW')===0){F.breakT-=dt;if(F.breakT<=0){
         if(F.wave>=WAVES.length){complete();return;}
@@ -734,7 +837,7 @@ MVZ.mod('invasion',function(G){
         G.toast('Welle '+F.wave+' von '+WAVES.length+'!');G.beep(330,.2,'sawtooth',.05);}}
     }else if(R.sec===1){
       spikes(dt);if(G.state!=='play')return;
-      if(!F.amb&&P.x>AMB.x0&&P.x<AMB.x1&&P.z>AMB.z0&&P.z<AMB.z1){F.amb=1;refresh();barSig='';
+      if(!F.amb&&bodiesI().some(q=>q.x>AMB.x0&&q.x<AMB.x1&&q.z>AMB.z0&&q.z<AMB.z1)){F.amb=1;refresh();barSig='';
         spawnMix(AMBUSH,{ivAmb:1},cellSpot(AMB_AT));G.banner('Hinterhalt!');G.toast('Die Gitter sind zu! Besiege alle Zombies im Raum.');G.noise(.4,.3,300);}
       else if(F.amb===1&&countIv('ivAmb')===0){F.amb=2;refresh();barSig='';G.toast('Die Gitter sind wieder offen. Weiter!');G.SND.quest();}
     }else if(R.sec===2){
@@ -1085,10 +1188,11 @@ MVZ.mod('invasion',function(G){
     hitPylon(k){return hitPylon(k);},closeBox(){return closeBox();},collect(){return collect();},trace(){return R&&R.F&&R.F.mir?trace(R.F):null;},
     killAll(){for(const z of G.zombies)if(z.iv&&alive(z)&&!z.ivBoss)G.hurtZombie(z,z.hp+1,true);},
     setImmune(v){D().immune=!!v;immNow=!!v;if(!v)releaseRes();return D().immune;},
-    goal(){try{if(on())return{txt:goal()};}catch(e){}return null;}
+    goal(){try{if(on())return{txt:goal()};}catch(e){}return null;},
+    pushState(){pushI(true);}
   });
   Object.defineProperties(api,{
-    active:{get:on},run:{get:()=>R},section:{get:()=>R?R.sec:-1},F:{get:()=>R?R.F:null},
+    active:{get:on},synced:{get:()=>!!netI},run:{get:()=>R},section:{get:()=>R?R.sec:-1},F:{get:()=>R?R.F:null},
     shards:{get:()=>peek().shards||0},immune:{get:immune},best:{get:()=>peek().best||0},modal:{get:()=>modal},data:{get:()=>D()},
     portal:{get:()=>portal},pending:{get:()=>pend},portalIt:{get:()=>IT_PORTAL},goIt:{get:()=>IT_GO},numIts:{get:()=>IT_NUM},mirIts:{get:()=>IT_MIR},plIts:{get:()=>IT_PL}
   });

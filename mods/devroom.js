@@ -137,8 +137,13 @@ MVZ.mod('devroom',function(G){
     if(!inRoom())return false;
     goOut();G.toast('Du bist wieder hinter dem Haus. Die Geheimtür bleibt offen.');G.save();return true;
   }
-  function reveal(){
-    const d=D();if(d.found)return;d.found=true;knock=0;
+  /* 13.12.: Mehrspieler: wer die Geheimtür findet, öffnet sie auch für die Mitspieler im Lager (Kanal 'dvr').
+     Wer sie schon offen hat, sagt es Mitspielern in der Nähe alle 3 s (auch später Beitretenden). */
+  const dsend=d=>{try{const m=G.shared.mp;if(m&&m.role&&m.send)m.send('dvr',d);}catch(e){}};
+  (G.mpChans=G.mpChans||{}).dvr=m=>{if(!m||m.a!=='rv'||D().found||!mainW(G.S.world))return;reveal(true);G.toast('Ein Mitspieler hat die Geheimtür gefunden! Sie ist jetzt auch für dich offen.');};
+  let dvrT=0;
+  function reveal(net){
+    const d=D();if(d.found)return;d.found=true;knock=0;if(!net)dsend({a:'rv'});
     G.banner('Eine Geheimtür!');G.toast('Der Ziegel war ein Schalter! Hinter dem Haus ist jetzt eine Geheimtür.');
     G.puff(DOOR.ix,1.2,DOOR.z-.2,[.75,.65,.5],26);G.beep(330,.2,'triangle',.06);later.push([.18,()=>G.beep(494,.2,'triangle',.06)]);later.push([.36,()=>G.beep(659,.35,'triangle',.06)]);
     G.refresh();G.save();
@@ -180,7 +185,8 @@ MVZ.mod('devroom',function(G){
     }
     /* Hinweis für alle, die hinter das Haus laufen */
     hintT-=dt;if(hintT>0)return;hintT=.5;
-    const d=D();if(d.inside)d.inside=false;if(d.found||!mainW(G.S.world))return;
+    const d=D();if(d.inside)d.inside=false;
+    if(d.found&&mainW(G.S.world)){dvrT-=.5;if(dvrT<=0){dvrT=3;try{if(G.NET&&G.NET.remotes&&G.NET.remotes.some(r=>hyp(r.x-BRICK.x,r.z-BRICK.z)<16))dsend({a:'rv'});}catch(e){}}}if(d.found||!mainW(G.S.world))return;
     if(P.x>3&&P.x<13&&P.z>52.2&&P.z<54.9){
       if(!d.hint){d.hint=1;d.hintAt=G.time;G.toast('Psst! Ein Ziegel in dieser Wand sieht anders aus als die anderen.');}
       else if(d.hint===1&&G.time-(d.hintAt||0)>15){d.hint=2;G.toast('Vielleicht hilft Klopfen. Schlag dreimal schnell mit dem Schwert dagegen.');}

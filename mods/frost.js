@@ -143,6 +143,11 @@ MVZ.mod('frost',function(G){
     return null;
   }
 
+  /* 13.12. Mehrspieler: nur der Gastgeber lässt den Boss erscheinen. Ein Gast in derselben Welt nimmt den Spiegel als seinen Boss (Leiste, Phase)
+     und bekommt beim Sieg Zähler, Beute, Pass-Punkte und die nächste Welt selbst. Stirbt nur einer, heilt sich der Boss nicht. */
+  const mpGuest=()=>{try{const m=G.shared.mp;return !!(m&&m.guestHere&&m.guestHere());}catch(e){return false;}};
+  const mpOthers=()=>{try{const m=G.shared.mp;return !!(m&&m.othersAlive&&m.othersAlive());}catch(e){return false;}};
+  const mirror=()=>{for(const z of G.zombies)if(z.net&&z.t&&z.t.k===BOSS.id&&!z.dead&&!(z.dying>0))return z;return null;};
   /* ================= Boss: Erscheinen ================= */
   function clearFight(){lanes.length=0;tk=null;warn('');}
   function appear(){
@@ -227,6 +232,17 @@ MVZ.mod('frost',function(G){
   }
   function noSlide(){iSet.on=false;iv.x=0;iv.z=0;}   // beim Verlassen des Eises klingt der Schwung im Kern über P.kx ab
 
+  /* 13.12. Mehrspieler: der Schneesturm kommt beim Gastgeber und gilt für alle im Frostgipfel */
+  const NETS={ch:'frs',every:1.5,min:.25,
+    get(){return here()?{s:storm?Math.max(.01,Math.round(storm.t*10)/10):0,n:Math.round(stormNext*10)/10,w:stormWarned?1:0}:null;},
+    set(v){if(!v||!here())return;
+      if(v.s>0&&!storm){storm={t:v.s};G.noise(2,.2,250);}
+      else if(!(v.s>0)&&storm){storm=null;G.toast('Der Schneesturm ist vorbei.');}
+      if(storm)storm.t=v.s;stormNext=+v.n||0;
+      if(v.w&&!stormWarned&&!storm){stormWarned=true;G.banner('Schneesturm zieht auf!');G.toast('Gleich kommt ein Schneesturm. Dann siehst du fast nichts mehr. Bleib in der Nähe des Lagers oder kämpfe vorsichtig.');G.noise(1.5,.12,300);}
+      else if(!v.w)stormWarned=false;}};
+  (G.mpStates=G.mpStates||[]).push(NETS);
+  const stormFollow=()=>!!(NETS.h&&NETS.h.got);
   HOOK.update.push(dt=>{
     for(let i=0;i<later.length;i++){const l=later[i];l[0]-=dt;if(l[0]<=0){later.splice(i--,1);try{l[1]();}catch(e){err(e);}}}
     if(!here()){if(forced)release();if(boss)gone();warn('');return;}
@@ -243,8 +259,9 @@ MVZ.mod('frost',function(G){
     else{MOD.fog[0]=Math.min(MOD.fog[0],FOG[0]);MOD.fog[1]=Math.min(MOD.fog[1],FOG[1]);}
     MOD.light[0]*=.97;MOD.light[2]*=1.03;
     /* Schneesturm */
-    if(storm){storm.t-=dt;if(storm.t<=0){storm=null;stormNext=rnd(STORM.every[0],STORM.every[1]);stormWarned=false;G.toast('Der Schneesturm ist vorbei.');}}
+    if(storm){storm.t-=dt;if(storm.t<=0&&stormFollow())storm.t=.01;else if(storm.t<=0){storm=null;stormNext=rnd(STORM.every[0],STORM.every[1]);stormWarned=false;G.toast('Der Schneesturm ist vorbei.');}}
     else{stormNext-=dt;
+      if(stormFollow()&&stormNext<.5)stormNext=.5;   // Gast: der Sturm beginnt erst, wenn der Gastgeber es sagt
       if(!stormWarned&&stormNext<=STORM.warn){stormWarned=true;G.banner('Schneesturm zieht auf!');G.toast('Gleich kommt ein Schneesturm. Dann siehst du fast nichts mehr. Bleib in der Nähe des Lagers oder kämpfe vorsichtig.');G.noise(1.5,.12,300);}
       if(stormNext<=0){storm={t:STORM.len};G.noise(2,.2,250);}}
     stormK=clamp(stormK+(storm?.5:-.5)*dt,0,1);
@@ -260,7 +277,9 @@ MVZ.mod('frost',function(G){
     if(summitT>0)summitT-=dt;
     /* Boss */
     if(boss&&(boss.dead||G.zombies.indexOf(boss)<0))gone();
-    if(!boss){
+    if(!boss&&mpGuest()){appearT=-1;const m=mirror();
+      if(m){boss=m;armed=false;phase=m.hp<m.max*.5?2:1;barSig='';if(m.hp>=m.max*.95){G.banner('Mini-Boss!');G.toast('Der '+BOSS.name+' ist da! Er löst Lawinen aus. Wo Bahnen am Boden leuchten, rollt gleich Schnee. Geh zur Seite!');}bar();}}
+    else if(!boss){
       checkT-=dt;
       const ready=()=>armed&&here()&&G.spawners.length>0&&G.spawners.every(s=>s.dead||s.msp);
       if(appearT>=0){appearT-=dt;if(appearT<=0){appearT=-1;if(ready()){armed=false;appear();}}}
@@ -326,7 +345,7 @@ MVZ.mod('frost',function(G){
     items.forEach((it,i)=>{const a=i/items.length*6.283;let px=x+Math.cos(a)*1.8,pz=z+Math.sin(a)*1.8;if(!fits(px,pz,.3)){px=x;pz=z;}G.dropItem(px,pz,it);});
   }
   HOOK.kill.push((z,reward)=>{
-    if(z!==boss)return;
+    if(z!==boss&&!(z.net&&z.t&&z.t.k===BOSS.id&&here()))return;
     const d=D(),first=!d.won;d.won=(d.won||0)+1;
     try{dropLoot(z.x,z.z);}catch(e){err(e);}
     try{const ps=G.shared.pass;if(ps&&ps.addPoints)ps.addPoints(BOSS.pass);}catch(e){err(e);}
@@ -340,6 +359,7 @@ MVZ.mod('frost',function(G){
   HOOK.death.push(()=>{
     lanes.length=0;tk=null;warn('');chill=0;
     if(!alive())return;
+    if(boss.net||mpOthers())return;                  // Mehrspieler: die anderen kämpfen weiter
     boss.hp=boss.max;boss.burn=0;phase=1;boss.speed=BOSS.speed;nextTrick();
     G.toast('Der '+BOSS.name+' hat sich wieder voll geheilt.');bar();
   });

@@ -87,10 +87,19 @@ MVZ.mod('minispiele',function(G){
   if(AX){const oc=AX.count,op=AX.pick;
     AX.count=()=>Z&&Z.left>0?(Z.wait?0:Z.left):(oc?oc():0);
     AX.pick=()=>{if(Z&&Z.wait)return null;if(Z&&Z.left>0)return{mul:.01,col:[1,.85,.25],home:0,ms:true,use(){Z.left--;Z.flying++;}};return op?op():null;};}
+  const mpGate=(n,a,o)=>{try{const m=G.shared.mp;return !!(m&&m.gate&&m.gate(n,a,o));}catch(e){return false;}};   // 13.12.: im Mehrspieler für alle starten (mods/mp.js)
+  const mpWho=id=>{try{return G.shared.mp.nameOf(id);}catch(e){return'Ein Mitspieler';}};
+  {const ME=G.mpEvents=G.mpEvents||{},NM={ziel:'Zielschießen',kegeln:'Zombie-Kegeln',merken:'Merk-Spiel'},hi=(i,k)=>{if(!i.mine)G.toast(mpWho(i.from)+' startet '+NM[k]+'. Du spielst mit!');};
+    ME['ms:ziel']={fn:(d,i)=>{if(!i.mine&&(Z||busy()))return;hi(i,'ziel');startZiel();}};
+    ME['ms:kegeln']={fn:(d,i)=>{if(!i.mine&&(K||busy()))return;hi(i,'kegeln');
+      if(!i.mine&&!why()&&hyp(P.x-KC.ball.x,P.z-KC.ball.z)>6){P.x=KC.ball.x+((i.from+G.S.level)%2?.9:-.9);P.z=KC.ball.z-1.6;P.kx=P.kz=0;P.y=Math.max(0,G.groundAt(P.x,P.z));}   // an die Kegelbahn holen
+      startKegeln();}};
+    ME['ms:merken']={fn:(d,i)=>{if(!i.mine&&busy())return;hi(i,'merken');startMerken();}};}
   function startZiel(){
     const w=why();if(w){G.toast(w);G.SND.no();return false;}
     if(!(G.S.bow>=0)){G.toast('Dafür brauchst du einen Bogen. Den gibt es im Shop.');G.SND.no();return false;}
     const i=G.S.hot.indexOf('bow');if(i<0){G.toast('Leg deinen Bogen in die Leiste, dann geht es los.');G.SND.no();return false;}
+    if(mpGate('ms:ziel',[]))return false;
     G.S.sel=i;G.resetSig();
     Z={t:0,left:ZC.arrows,flying:0,score:0,hits:[],seen:new WeakSet(),wait:!!SR()};
     P.x=ZC.mark.x;P.z=ZC.mark.z;P.yaw=Math.PI;P.pitch=0;P.kx=P.kz=0;
@@ -126,6 +135,7 @@ MVZ.mod('minispiele',function(G){
   const KC=CFG.kegeln,L=KC.lane;
   const newPins=()=>KC.pins.map(p=>({x:p[0],z:p[1],vx:0,vz:0,down:false,tilt:0,yaw:Math.PI}));
   function startKegeln(){const w=why();if(w){G.toast(w);G.SND.no();return false;}
+    if(mpGate('ms:kegeln',[]))return false;   // falsch: roll() wartet, bis das Spiel bei allen begonnen hat
     K={n:0,score:0,ball:{x:KC.ball.x,z:KC.ball.z,vx:0,vz:0,roll:false},pins:newPins(),settle:0,throwPins:0,strikes:0,wait:!!SR()};
     const kk=K;if(SR())SR().intro(Object.assign({id:'kegeln',freeze:false,alive:()=>K===kk,onCancel:()=>{if(K===kk)K.wait=false;},go:()=>{if(K===kk)K.wait=false;}},INFO.kegeln));
     else G.toast('Schau zu den Kegeln und roll die Kugel: E oder Schlag. Drei Würfe.');
@@ -185,6 +195,7 @@ MVZ.mod('minispiele',function(G){
   let mem=null,memOpen=false,memEl=null,memT=0,memGo=false;
   function startMerken(direct){
     const w=why();if(w){G.toast(w);G.SND.no();return false;}
+    if(direct!==true&&mpGate('ms:merken',[]))return false;
     if(G.state!=='play')return false;
     if(SR()&&!SR().quick&&direct!==true){memGo=true;const R=SR();R.intro(Object.assign({id:'merken',alive:()=>memGo,onCancel:()=>{memGo=false;},go:()=>{if(!memGo)return;memGo=false;if(G.state==='play')startMerken(true);}},INFO.merken));return true;}
     memGo=false;

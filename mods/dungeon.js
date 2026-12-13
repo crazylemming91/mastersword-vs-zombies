@@ -26,7 +26,16 @@ MVZ.mod('dungeon',function(G){
   /* Mehrspieler (Vorschlag): Index = Spieler in diesem Verlies (1 bis 4). Allein bleibt alles wie vorher.
      Druckplatten: Sekunden und wie viele Platten am Ende gleichzeitig besetzt sein müssen. Schalter: Länge der Reihenfolge. Zielscheibe: Treffer-Abstand. */
   const MP={plateT:[12,10,9,8],hold:[0,2,3,3],seq:[4,5,6,7],target:[.8,.65,.55,.5]};
-  const np=()=>{try{return G.players?Math.max(1,Math.min(4,G.players()|0)):1;}catch(e){return 1;}};
+  /* Mehrspieler (13.12., Fehlerbericht des Vaters): Ist der Gastgeber im selben Verlies, gilt SEIN Stand für alle.
+     Er schickt den Stand auf Kanal 'dg' (bei jeder Änderung, sonst alle 1,5 s, auch für später Beitretende und nach Wiederverbinden).
+     Gäste schicken nur Wünsche (Schalter, Tür aufschließen, Zielscheibe getroffen, Schlüssel aufgehoben). Ohne Gastgeber spielt jeder für sich. */
+  const CH='dg',SYNC_T=.15,SYNC_MAX=1.5;
+  const mpo=()=>G.shared.mp;
+  const role=()=>{try{const m=mpo();return m&&m.role||null;}catch(e){return null;}};
+  const hostHere=()=>!!(G.NET&&G.NET.guest);                                      // ich bin Gast, der Gastgeber ist in derselben Welt
+  const leadHere=()=>role()==='host'&&!!(G.NET&&G.NET.remotes&&G.NET.remotes.length);   // ich bin Gastgeber, Gäste sind hier
+  function send(d,latest){try{const m=mpo();if(m&&m.role&&m.send)m.send(CH,d,latest?{latest:true}:undefined);}catch(e){}}
+  const np=()=>{try{if(role()==='guest'&&!hostHere())return 1;return G.players?Math.max(1,Math.min(4,G.players()|0)):1;}catch(e){return 1;}};
   /* alle Spieler in dieser Welt: ich und die Mitspieler (Positionen kommen über mp.js) */
   const bodies=()=>{const a=[P];try{for(const r of G.NET.remotes||[])if(r&&r.alive!==false)a.push(r);}catch(e){}return a;};
   /* Eingang in Welt 1 bis 3: 4 mal 4 Blöcke, Abstände wie bei den Zombie-Häusern */
@@ -325,10 +334,11 @@ MVZ.mod('dungeon',function(G){
     if(!quiet){if(open){G.beep(180,.5,'sawtooth',.05,120);G.noise(.4,.12,700);}else{G.beep(240,.35,'sawtooth',.06,-140);G.noise(.3,.18,400);}}
     return true;
   }
-  function unlock(id){
-    if(!on()||G.state!=='play')return false;
+  function unlock(id,net){
+    if(!on()||(!net&&G.state!=='play'))return false;
     const g=R.def.gates[id];if(!g||g.open||g.unlocked)return false;
-    if(R.keys<=0){G.toast('Verschlossen! Du brauchst einen Schlüssel.');G.SND.no();return false;}
+    if(R.keys<=0){if(!net){G.toast(hostHere()?'Verschlossen! Ihr braucht einen Schlüssel.':'Verschlossen! Du brauchst einen Schlüssel.');G.SND.no();}return false;}
+    if(hostHere()&&!net){send({a:'act',k:'unlock',id});G.beep(500,.06,'square',.03);return true;}
     R.keys--;R.keyUsed++;g.unlocked=true;g.it.x=g.it.z=-999;barSig='';
     setGate(R.def,id,true);G.toast('Aufgeschlossen!');G.beep(880,.12,'square',.05);
     return true;
@@ -344,9 +354,10 @@ MVZ.mod('dungeon',function(G){
     s.done=true;if(p.open)setGate(R.def,p.open,true);
     G.SND.quest();if(txt)G.toast(txt);barSig='';
   }
-  function press(pi,j){
-    if(!on()||G.state!=='play')return false;
+  function press(pi,j,net){
+    if(!on()||(!net&&G.state!=='play'))return false;
     const p=R.def.puz[pi],s=R.st[pi];if(!p||p.k!=='seq'||s.done||s.lock>0)return false;
+    if(hostHere()&&!net){send({a:'act',k:'press',i:pi,j});G.beep(392+j*98,.08,'square',.03);return true;}
     if(s.order[s.step]===j){
       s.down[j]=1;s.step++;G.beep(392+j*98,.16,'square',.06);
       if(s.step>=s.order.length)solved(p,s,'Richtig! Ein Gitter öffnet sich.');
@@ -363,7 +374,7 @@ MVZ.mod('dungeon',function(G){
   /* Reihenfolge passend zur Spielerzahl: allein 4 Schalter (jeder einmal), zu mehreren länger (Schalter kommen dann mehrmals dran).
      Wird nur geändert, solange noch kein Schalter richtig gedrückt ist. */
   function fitSeq(s){
-    if(!s||s.done||s.step>0)return;const want=MP.seq[np()-1];if(s.order.length===want)return;
+    if(!s||s.done||s.step>0||hostHere())return;const want=MP.seq[np()-1];if(s.order.length===want)return;
     const o=[0,1,2,3];for(let i=3;i>0;i--){const j=Math.floor(rng()*(i+1)),q=o[i];o[i]=o[j];o[j]=q;}
     while(o.length<want){let c;do c=Math.floor(rng()*4);while(c===o[o.length-1]);o.push(c);}
     s.order=o;s.down=[0,0,0,0];barSig='';
@@ -405,8 +416,17 @@ MVZ.mod('dungeon',function(G){
       a.life=0;return true;}
     return false;
   }
-  function startFight(p,s){
-    s.state=1;for(const id of p.shut)setGate(R.def,id,false);
+  /* Mehrspieler: wer noch draußen steht, wird zu dem geholt, der den Raum betreten hat (sonst wäre er hinter dem Gitter ausgesperrt) */
+  function pullTo(x,z,txt){
+    if(G.state!=='play'||!(x>0))return false;
+    P.x=x+rnd(-.6,.6);P.z=z+rnd(-.6,.6);P.y=0;P.vy=0;P.kx=P.kz=0;P.protect=Math.max(P.protect,1.5);
+    G.puff(P.x,1,P.z,[.6,.5,.9],12);G.toast(txt||'Du wirst zu den anderen geholt. Das Gitter geht gleich zu.');return true;
+  }
+  function trigBody(p){for(const b of bodies())if(inRect(p.trig,b.x,b.z))return b;return null;}
+  function startFight(p,s,b){
+    s.state=1;s.px=b?b.x:P.x;s.pz=b?b.z:P.z;
+    if(b&&b!==P&&!inRect(p.trig,P.x,P.z))pullTo(s.px,s.pz,'Du wirst zu den anderen in den Kampfraum geholt.');
+    for(const id of p.shut)setGate(R.def,id,false);
     for(const q of p.zs)spawnZ(q[0],q[1],q[2],q[3],{dgF:p.i+1});
     s.left=p.zs.length;
     G.banner('Kampfraum!');G.toast('Das Gitter ist zu! Besiege alle Zombies.');barSig='';
@@ -416,9 +436,11 @@ MVZ.mod('dungeon',function(G){
     try{if(ar&&ar.baseDmg)ref=Math.max(ref,ar.baseDmg());}catch(e){}
     return{hp:Math.max(g.type.hp,Math.round(G_HITS*ref)),dmg:Math.max(g.type.dmg,Math.round(G_PART*G.maxHp()))};
   }
-  function startGuard(p,s){
+  function startGuard(p,s,b){
     const def=R.def,g=def.guard,v=guardStats(def);
-    s.state=1;for(const id of p.shut)setGate(def,id,false);
+    s.state=1;s.px=b?b.x:P.x;s.pz=b?b.z:P.z;
+    if(b&&b!==P&&!inRect(p.trig,P.x,P.z))pullTo(s.px,s.pz,'Du wirst zu den anderen zum Wächter geholt.');
+    for(const id of p.shut)setGate(def,id,false);
     const z=spawnZ(g.k,p.at[0],p.at[1],1,{dgBoss:1,t:Object.assign({},g.type,{dmg:v.dmg}),speed:g.speed});
     z.hp=z.max=v.hp;G.puff(p.at[0],1.5,p.at[1],[.6,.5,.8],24);
     R.guard={z,p,s,mode:'walk',t:rnd(2.5,3.5),i:0,pat:'',dmg:v.dmg,speed:g.speed,cx:0,cz:0,ax:0,az:1,len:0,left:0,hit:false,yaw:0};
@@ -493,6 +515,8 @@ MVZ.mod('dungeon',function(G){
   });
   HOOK.takeItem.push(it=>{
     if(!it||it.k!=='dgkey')return undefined;
+    if(R&&hostHere()){const q=G.drops.find(o=>o.it===it);send({a:'act',k:'key',x:q?+q.x.toFixed(1):P.x,z:q?+q.z.toFixed(1):P.z});
+      G.toast('Schlüssel gefunden! Er gehört euch allen.');G.beep(784,.1,'square',.05);return true;}
     if(R){R.keys++;barSig='';G.toast('Schlüssel gefunden! Damit geht eine verschlossene Tür auf.');G.beep(784,.1,'square',.05);setTimeout(()=>G.beep(1047,.18,'square',.05),90);}
     return true;
   });
@@ -516,7 +540,9 @@ MVZ.mod('dungeon',function(G){
   }
   function newRun(n){
     const def=DG[n];
-    R={n,from:n,def,t:0,keys:0,keyTotal:0,keyUsed:0,room:1,won:false,winT:0,loot:null,guard:null,lent:false,wrong:0,foreign:0,fk:{},seen:{},st:[],tick:0};
+    R={n,from:n,def,t:0,keys:0,keyTotal:0,keyUsed:0,room:1,won:false,winT:0,loot:null,guard:null,lent:false,wrong:0,foreign:0,fk:{},seen:{},st:[],tick:0,
+      rid:Math.random().toString(36).slice(2,8),hostRid:null,synced:false,pulled:{},gw:null,syncT:0,helloT:0};
+    syncSig='';
     for(const p of def.puz){
       if(p.k==='plates')R.st.push({on:[0,0,0],t:0,done:false,bad:0,sec:0});
       else if(p.k==='seq'){const o=[0,1,2,3];for(let i=3;i>0;i--){const j=Math.floor(rng()*(i+1)),q=o[i];o[i]=o[j];o[j]=q;}R.st.push({order:o,step:0,down:[0,0,0,0],lock:0,bad:0,done:false});}
@@ -661,12 +687,12 @@ MVZ.mod('dungeon',function(G){
     R.t+=dt;
     {const h=S.hot,sh=snap.hot;sh.length=h.length;for(let i=0;i<h.length;i++)sh[i]=h[i];snap.sel=S.sel;snap.sword=S.disarmed&&S.drop?S.drop.sword:S.sword;snap.ok=true;}
     /* nur Verlies-Zombies */
-    for(const z of G.zombies)if(!z.dg&&!z.dead){z.dead=true;R.foreign++;const k=z.t&&z.t.k||'?';R.fk[k]=(R.fk[k]||0)+1;}
+    for(const z of G.zombies)if(!z.dg&&!z.net&&!z.dead){z.dead=true;R.foreign++;const k=z.t&&z.t.k||'?';R.fk[k]=(R.fk[k]||0)+1;}
     calmT-=dt;if(calmT<=0){calmT=1;calm();
       /* Raum-Nummer und Sicherheitsnetz für Schlüssel */
       for(const rm of def.rooms)if(inRect(rm.r,P.x,P.z)){if(R.room!==rm.no){R.room=rm.no;barSig='';}break;}
       let lying=0;for(const q of G.drops)if(q.it&&q.it.k==='dgkey')lying++;
-      if(R.keys+R.keyUsed+lying<R.keyTotal){G.drops.push({x:P.x,z:P.z,it:{k:'dgkey'},gy:0});}
+      if(!hostHere()&&R.keys+R.keyUsed+lying<R.keyTotal){G.drops.push({x:P.x,z:P.z,it:{k:'dgkey'},gy:0});}
     }
     for(const id in def.gates){const g=def.gates[id],to=g.open?1:0;if(g.u!==to)g.u=clamp(g.u+(to>g.u?1:-1)*dt/.7,0,1);}
     /* Rätsel */
@@ -679,7 +705,7 @@ MVZ.mod('dungeon',function(G){
         else if(p.k==='seq'){fitSeq(s);G.toast(pn<2?'Vier Schalter! Die bunten Steine an der Wand zeigen die Reihenfolge.':'Vier Schalter! Die bunten Steine an der Wand zeigen die Reihenfolge. Zu '+['','','zweit','dritt','viert'][pn]+' sind es '+s.order.length+' Steine.');}
         else if(p.k==='shot')G.toast('Hinter dem Gitter hängt eine Zielscheibe. Triff sie mit einem Pfeil! Einen Bogen findest du in der Kiste.');}
       if(p.k==='plates'){
-        if(s.done)continue;
+        if(s.done||hostHere())continue;
         let n=0,held=0;const pn=np(),pT=pn<2?PLATE_T:MP.plateT[pn-1],bs=pn<2?null:bodies();
         for(let j=0;j<3;j++){
           const occ=pn<2?(P.y<.4&&hyp(P.x-p.at[j][0],P.z-p.at[j][1])<PLATE_R):bs.some(b=>(b.y||0)<.4&&hyp(b.x-p.at[j][0],b.z-p.at[j][1])<PLATE_R);
@@ -693,12 +719,116 @@ MVZ.mod('dungeon',function(G){
           if(s.t<=0){s.on=[0,0,0];s.t=0;s.told=0;s.bad++;R.wrong++;barSig='';G.beep(110,.4,'sawtooth',.08,-30);G.toast('Zu langsam! Die Platten sind wieder aus. Versuch es noch einmal.');}}
       }else if(p.k==='seq'){if(s.lock>0)s.lock-=dt;}
       else if(p.k==='shot'){
-        if(!s.done&&arrowHit(p.target[0],1.6,p.target[1],MP.target[np()-1],dt)){G.puff(p.target[0],1.6,p.target[1],[1,.9,.3],12);solved(p,s,'Treffer! Ein Gitter öffnet sich.');}
-      }else if(p.k==='fight'){if(s.state===0&&inRect(p.trig,P.x,P.z))startFight(p,s);}
-      else if(p.k==='guard'){if(s.state===0&&inRect(p.trig,P.x,P.z))startGuard(p,s);}
+        if(!s.done&&arrowHit(p.target[0],1.6,p.target[1],MP.target[np()-1],dt)){G.puff(p.target[0],1.6,p.target[1],[1,.9,.3],12);
+          if(hostHere()){send({a:'act',k:'shot',i});G.toast('Treffer!');}else solved(p,s,'Treffer! Ein Gitter öffnet sich.');}
+      }else if(p.k==='fight'){if(s.state===0&&!hostHere()){const b=trigBody(p);if(b)startFight(p,s,b);}}
+      else if(p.k==='guard'){if(s.state===0&&!hostHere()){const b=trigBody(p);if(b)startGuard(p,s,b);}}
     }
     guardAI(dt);
+    netTick(dt);
   });
+
+  /* ================= Mehrspieler: Stand teilen ================= */
+  let syncT=0,syncAge=0,syncSig='';
+  function snapshot(){
+    const def=R.def,g=R.guard;
+    return{n:def.n,rid:R.rid,k:R.keys,kt:R.keyTotal,ku:R.keyUsed,won:R.won?1:0,wt:Math.round(R.winT*10)/10,
+      g:Object.keys(def.gates).map(id=>{const q=def.gates[id];return(q.open?1:0)|(q.unlocked?2:0);}),
+      p:R.st.map((s,i)=>{const k=def.puz[i].k;
+        if(k==='plates')return[s.on.join(''),Math.ceil(s.t),s.done?1:0,s.bad|0];
+        if(k==='seq')return[s.order.join(''),s.step,s.done?1:0,s.lock>0?1:0,s.bad|0];
+        if(k==='shot')return[s.done?1:0];
+        return[s.state,s.left,s.done?1:0,Math.round((s.px||0)*10)/10,Math.round((s.pz||0)*10)/10];}),
+      kd:G.drops.filter(q=>q.it&&q.it.k==='dgkey').map(q=>[Math.round(q.x*10)/10,Math.round(q.z*10)/10]),
+      gd:g&&alive(g.z)?{m:g.mode,p:g.pat,x:Math.round(g.cx*10)/10,z:Math.round(g.cz*10)/10,l:Math.round(g.len*10)/10,y:Math.round(g.yaw*100)/100,d:Math.round(g.dmg)}:null};
+  }
+  function pushState(force){
+    if(!R||!on())return;
+    const st=snapshot(),sig=JSON.stringify(st);
+    if(!force&&sig===syncSig&&syncAge<SYNC_MAX)return;
+    syncSig=sig;syncAge=0;st.a='st';send(st,!force);
+  }
+  G.mpChans=G.mpChans||{};
+  G.mpChans[CH]=(d,from)=>{try{got(d,from|0);}catch(e){console.error('Mod-Fehler',e);}};
+  function got(d,from){
+    if(!d||!R||!on())return;
+    if(role()==='host'){
+      if(d.a==='hello'){pushState(true);return;}
+      if(d.a!=='act')return;
+      const def=R.def;
+      if(d.k==='press')press(d.i|0,d.j|0,true);
+      else if(d.k==='unlock')unlock(String(d.id),true);
+      else if(d.k==='shot'){const i=d.i|0,p=def.puz[i],s=R.st[i];if(p&&p.k==='shot'&&!s.done){G.puff(p.target[0],1.6,p.target[1],[1,.9,.3],12);solved(p,s,'Treffer! Ein Gitter öffnet sich.');}}
+      else if(d.k==='key'){let best=-1,bd=3;G.drops.forEach((q,i)=>{if(q.it&&q.it.k==='dgkey'){const e=hyp(q.x-(+d.x||0),q.z-(+d.z||0));if(e<bd){bd=e;best=i;}}});
+        if(best>=0){G.drops.splice(best,1);R.keys++;barSig='';G.toast('Ein Mitspieler hat einen Schlüssel gefunden. Er gehört euch allen.');G.beep(784,.1,'square',.05);}}
+      pushState(true);return;}
+    if(d.a==='st'&&hostHere())apply(d);
+  }
+  /* Gast: Stand des Gastgebers übernehmen. Meldungen und Töne kommen aus den Änderungen */
+  function apply(d){
+    const def=R.def;if((d.n|0)!==def.n)return;
+    const fresh=R.hostRid!==d.rid;R.hostRid=d.rid;R.synced=true;R.syncT=0;
+    if(fresh){R.pulled={};fx.length=0;}
+    const ids=Object.keys(def.gates);
+    ids.forEach((id,i)=>{const v=d.g[i]|0,g=def.gates[id],un=!!(v&2);
+      if(g.unlocked!==un){g.unlocked=un;if(g.it){g.it.x=un?-999:g.cx;g.it.z=un?-999:g.cz;}}
+      setGate(def,id,!!(v&1),fresh);});
+    R.keys=d.k|0;R.keyTotal=d.kt|0;R.keyUsed=d.ku|0;
+    def.puz.forEach((p,i)=>{const s=R.st[i],q=d.p[i];if(!q)return;
+      if(p.k==='plates'){const on=String(q[0]).split('').map(Number),was=s.on.reduce((a,b)=>a+b,0),now=on.reduce((a,b)=>a+b,0);
+        if(!fresh){if(now>was)G.beep(523+now*131,.16,'square',.06);if((q[3]|0)>(s.bad|0)&&!q[2])G.toast('Zu langsam! Die Platten sind wieder aus. Versucht es noch einmal.');}
+        s.on=on;s.t=+q[1]||0;s.bad=q[3]|0;if(q[2]&&!s.done&&!fresh){G.SND.quest();G.toast('Alle drei Platten! Ein Gitter öffnet sich.');}s.done=!!q[2];}
+      else if(p.k==='seq'){const order=String(q[0]).split('').map(Number),step=q[1]|0;
+        if(!fresh&&s.order.join('')===order.join('')){if(step>s.step)G.beep(392+order[step-1]*98,.16,'square',.06);if((q[4]|0)>(s.bad|0)&&!q[2]){G.beep(110,.4,'sawtooth',.08,-30);G.toast('Falsch! Die Steine an der Wand zeigen die Reihenfolge.');}}
+        s.order=order;s.step=step;s.down=[0,0,0,0];for(let j=0;j<step;j++)s.down[order[j]]=1;s.lock=q[3]?SEQ_LOCK:0;s.bad=q[4]|0;
+        if(q[2]&&!s.done&&!fresh){G.SND.quest();G.toast('Richtig! Ein Gitter öffnet sich.');}s.done=!!q[2];}
+      else if(p.k==='shot'){if(q[0]&&!s.done&&!fresh){G.SND.quest();G.toast('Treffer! Ein Gitter öffnet sich.');}s.done=!!q[0];}
+      else{const st=q[0]|0;
+        if(!fresh&&st===1&&s.state===0){if(p.k==='fight'){G.banner('Kampfraum!');G.toast('Das Gitter ist zu! Besiegt alle Zombies.');}else{G.banner(def.guard.name+'!');G.toast(def.guard.name+', '+def.guard.title+', bewacht den Schatz. Weich seinen roten Zeichen aus!');}}
+        if(!fresh&&st===2&&s.state===1&&p.k==='fight'){G.SND.quest();G.banner('Geschafft!');G.toast('Der letzte Zombie hat einen Schlüssel fallen lassen. Er gehört euch allen.');}
+        s.state=st;s.left=q[1]|0;s.done=!!q[2];s.px=+q[3]||0;s.pz=+q[4]||0;
+        /* Kampf läuft und ich stehe draußen: zu den anderen holen, damit mich das Gitter nicht aussperrt */
+        if(st===1&&!R.pulled[i]&&!inRect(p.trig,P.x,P.z)){if(pullTo(s.px,s.pz,p.k==='fight'?'Du wirst zu den anderen in den Kampfraum geholt.':'Du wirst zu den anderen zum Wächter geholt.'))R.pulled[i]=1;}
+        if(st!==1)R.pulled[i]=0;}
+    });
+    /* Schlüssel am Boden wie beim Gastgeber */
+    const kd=Array.isArray(d.kd)?d.kd:[],mine=G.drops.filter(q=>q.it&&q.it.k==='dgkey'),sig=kd.map(a=>a.join(',')).join(';');
+    if(sig!==mine.map(q=>Math.round(q.x*10)/10+','+Math.round(q.z*10)/10).join(';')){
+      for(let i=G.drops.length-1;i>=0;i--){const q=G.drops[i];if(q.it&&q.it.k==='dgkey')G.drops.splice(i,1);}
+      for(const a of kd)G.drops.push({x:+a[0],z:+a[1],it:{k:'dgkey',net:1},gy:0});}
+    /* Wächter-Zeichen des Gastgebers: Ich weiche selbst aus und werde selbst getroffen */
+    const gd=d.gd,gw=R.gw;
+    if(gd&&gd.m==='warn'&&(!gw||gw.mode!=='warn'))R.gw={mode:'warn',pat:gd.p,cx:+gd.x,cz:+gd.z,len:+gd.l,yaw:+gd.y,dmg:+gd.d,t:gd.p==='stomp'?STOMP.warn:DASH.warn,hit:false};
+    else if(gw&&gd&&gd.m==='dash'&&gw.mode!=='dash'){gw.mode='dash';gw.dt=DASH.len/DASH.v+.3;gw.ax=Math.sin(+gd.y);gw.az=Math.cos(+gd.y);}
+    else if(gw&&(!gd||gd.m==='walk'||gd.m==='rest')){if(gw.mode==='warn'&&gw.pat==='stomp')guestStomp(gw);R.gw=null;}
+    if(d.won&&!R.won){R.t=+d.wt||R.t;win();}
+    barSig='';
+  }
+  function guestStomp(gw){
+    fx.push({x:gw.cx,z:gw.cz,t:0,r:STOMP.r});G.noise(.5,.35,160);G.puff(gw.cx,.3,gw.cz,[.5,.45,.4],20);
+    if(hyp(P.x-gw.cx,P.z-gw.cz)<=STOMP.r)hitPlayer(gw.dmg*STOMP.mul,gw.cx,gw.cz,10);
+  }
+  const mirrorGuard=()=>{if(!R)return null;const k=R.def.guard.k;for(const z of G.zombies)if(z.net&&z.t&&z.t.k===k&&alive(z))return z;return null;};
+  function netTick(dt){
+    if(!R)return;
+    if(hostHere()){
+      R.syncT=(R.syncT||0)+dt;R.helloT=(R.helloT||0)-dt;
+      if((!R.synced||R.syncT>4)&&R.helloT<=0){R.helloT=2;send({a:'hello'});}   // Vorschlag: alle 2 s nachfragen, bis der Stand da ist
+      const gw=R.gw;
+      if(gw){if(gw.mode==='warn'){gw.t-=dt;if(gw.t<=-.6&&gw.pat==='stomp'){guestStomp(gw);R.gw=null;}}
+        else if(gw.mode==='dash'){gw.dt-=dt;const z=mirrorGuard();if(!gw.hit&&z&&hyp(P.x-z.x,P.z-z.z)<DASH.w*.5+.7){gw.hit=hitPlayer(gw.dmg*DASH.mul,z.x-gw.ax,z.z-gw.az,12);}if(gw.dt<=0)R.gw=null;}}
+      return;}
+    if(R.synced){
+      /* Der Gastgeber ist weg (verlassen, gestorben, Verbindung weg): laufende Kämpfe fangen neu an, damit kein Gitter für immer zu bleibt */
+      R.synced=false;R.gw=null;
+      R.def.puz.forEach((p,i)=>{const s=R.st[i];if((p.k==='fight'||p.k==='guard')&&s.state===1&&!s.done){s.state=0;s.left=0;for(const id of p.shut)setGate(R.def,id,true,true);}});
+      for(const q of G.drops)if(q.it&&q.it.k==='dgkey')q.it.net=0;
+      barSig='';G.toast('Der Gastgeber ist nicht mehr im Verlies. Du spielst hier allein weiter.');
+    }
+    if(leadHere()){syncT+=dt;syncAge+=dt;if(syncT>=SYNC_T){syncT=0;pushState(false);}}
+  }
+  /* 13.12.: auch wenn beim Gastgeber ein Fenster offen ist (HOOK.update ruht), geht der Stand weiter an die Gäste (mods/mp.js ruft G.mpIdle) */
+  (G.mpIdle=G.mpIdle||[]).push(dt=>{try{if(R&&leadHere()){syncT+=dt;syncAge+=dt;if(syncT>=SYNC_T){syncT=0;pushState(false);}}}catch(e){console.error('Mod-Fehler',e);}});
 
   /* ================= Schatzkiste ================= */
   function openChest(){
@@ -828,13 +958,13 @@ MVZ.mod('dungeon',function(G){
     drawChest(dyn,def.chest[0],def.chest[1],!!(run&&run.loot),true,false);
     drawStone(dyn,dynT,def.exit[0],def.exit[1],t,quitT>0);drawStone(dyn,dynT,def.leave[0],def.leave[1],t+1,quitT>0);
     /* Vorwarnungen des Wächters */
-    const g=run&&run.guard;
-    if(g&&alive(g.z)&&g.mode==='warn'){
+    const g=run&&(run.guard||run.gw);
+    if(g&&(!g.z||alive(g.z))&&g.mode==='warn'){
       const c=lit(C.warn);
-      if(g.pat==='stomp'){const u=1-g.t/STOMP.warn,n=24,r=STOMP.r;
+      if(g.pat==='stomp'){const u=clamp(1-g.t/STOMP.warn,0,1),n=24,r=STOMP.r;
         for(let i=0;i<n;i++){const a=i/n*TAU;dynT.box(M.mul(M.tr(g.cx+Math.cos(a)*r,0,g.cz+Math.sin(a)*r),M.ry(-a)),-.09,.05,-r*.14,.09,.32,r*.14,c,.8);}
         const q=r*.66*u;dynT.box(null,g.cx-q,.05,g.cz-q,g.cx+q,.1,g.cz+q,c,.22+.15*u);dynT.box(M.mul(M.tr(g.cx,0,g.cz),M.ry(.785)),-q,.06,-q,q,.11,q,c,.22+.15*u);}
-      else{const u=1-g.t/DASH.warn,mm=M.mul(M.tr(g.cx,0,g.cz),M.ry(g.yaw));
+      else{const u=clamp(1-g.t/DASH.warn,0,1),mm=M.mul(M.tr(g.cx,0,g.cz),M.ry(g.yaw));
         dynT.box(mm,-DASH.w/2,.05,0,DASH.w/2,.1,g.len,c,.25+.3*u);dynT.box(mm,-DASH.w/2,.05,0,-DASH.w/2+.1,.3,g.len,c,.8);dynT.box(mm,DASH.w/2-.1,.05,0,DASH.w/2,.3,g.len,c,.8);}
     }
     for(const f of fx){const u=f.t/.5,n=24,r=f.r*(.3+.7*u),c=lit([1,.7,.4]);
@@ -910,7 +1040,7 @@ MVZ.mod('dungeon',function(G){
       if(p.k==='plates'&&!s.done&&s.t>0){clock=Math.ceil(s.t)+' s';hot=true;}
       if(p.k==='fight'&&s.state===1)sub=tc?'Zombies: '+s.left:'Noch '+s.left+(s.left===1?' Zombie':' Zombies');}
     if(!clock)clock=mmss(R.won?R.winT:R.t);
-    const g=R.guard,gz=g&&alive(g.z)?g.z:null,ghp=gz?Math.max(0,Math.ceil(gz.hp)):0;
+    const g=R.guard,gz=g&&alive(g.z)?g.z:hostHere()?mirrorGuard():null,ghp=gz?Math.max(0,Math.ceil(gz.hp)):0;
     const room=R.room?(tc?'Raum '+R.room+'/'+def.count:'Raum '+R.room+' von '+def.count):'Schatzkammer';
     const s=def.name+'|'+room+'|'+sub+'|'+R.keys+'|'+clock+'|'+hot+'|'+tc+'|'+(gz?ghp+'/'+gz.max:'');
     if(s!==barSig){
@@ -1017,7 +1147,9 @@ MVZ.mod('dungeon',function(G){
     canEnter(n){return canEnter(n|0,true);},
     /* Flutfüllung über die Hindernisse, wie die Wegsuche des Kerns sie sieht: Kommt man von a nach b? */
     reach(ax,az,bx,bz){const g=grid(null,.3),s=flood(g,ax,az);return !!s[clamp(Math.floor(bz),0,GH-1)*GW+clamp(Math.floor(bx),0,GW-1)];},
-    grid,flood,findSpot
+    grid,flood,findSpot,
+    pushState(){pushState(true);},snapshot(){return R?snapshot():null;},   // Mehrspieler (13.12.)
+    hostHere,leadHere
   });
   Object.defineProperties(api,{
     active:{get:on},run:{get:()=>R},room:{get:()=>R?R.room:0},keys:{get:()=>R?R.keys:0},time:{get:()=>R?R.t:0},
@@ -1025,7 +1157,7 @@ MVZ.mod('dungeon',function(G){
     state:{get:()=>R?(modal?'loot':R.won?'won':'run'):back?'dead':'idle'},
     lootOpen:{get:()=>modal},loot:{get:()=>R?R.loot:null},lastWin:{get:()=>lastWin},
     info:{get:()=>!infoEl.hidden},armed:{get:()=>armed},entrance:{get:()=>IT_ENT},
-    data:{get:()=>D()}
+    data:{get:()=>D()},synced:{get:()=>!!(R&&R.synced)}
   });
   G.shared.dungeon=api;
 });

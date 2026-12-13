@@ -168,6 +168,11 @@ MVZ.mod('swamp',function(G){
     elName.textContent=BOSS.name;elPh.textContent='Phase '+phase+' · '+Math.ceil(f*100)+' %';elFill.style.width=(f*100)+'%';
     const c=phase===2?'p2':'';if(barEl.className!==c)barEl.className=c;
   }
+  /* 13.12. Mehrspieler: nur der Gastgeber lässt den Boss erscheinen. Ein Gast in derselben Welt nimmt den Spiegel als seinen Boss (Leiste, Phase)
+     und bekommt beim Sieg Zähler, Beute, Pass-Punkte und die nächste Welt selbst. Stirbt nur einer, heilt sich der Boss nicht. */
+  const mpGuest=()=>{try{const m=G.shared.mp;return !!(m&&m.guestHere&&m.guestHere());}catch(e){return false;}};
+  const mpOthers=()=>{try{const m=G.shared.mp;return !!(m&&m.othersAlive&&m.othersAlive());}catch(e){return false;}};
+  const mirror=()=>{for(const z of G.zombies)if(z.net&&z.t&&z.t.k===BOSS.id&&!z.dead&&!(z.dying>0))return z;return null;};
   function appear(){
     if(alive())return boss;if(!here())return null;
     const p=spot();if(!p)return null;
@@ -255,7 +260,9 @@ MVZ.mod('swamp',function(G){
         G.beep(220,.12,'square',.08);G.noise(.25,.25,1800);kick(.4);if(G.state!=='play')return;}}
     /* Boss */
     if(boss&&(boss.dead||G.zombies.indexOf(boss)<0))gone();
-    if(!boss){checkT-=dt;
+    if(!boss&&mpGuest()){appearT=-1;const m=mirror();
+      if(m){boss=m;armed=false;phase=m.hp<m.max*.5?2:1;barSig='';if(m.hp>=m.max*.95){G.banner('Mini-Boss!');G.toast('Die '+BOSS.name+' ist da! Wenn sie zaubert, leuchtet ein grüner Kreis. Danach werden Zombies darin unsichtbar.');}bar();}}
+    else if(!boss){checkT-=dt;
       const ready=()=>armed&&here()&&G.spawners.length>0&&G.spawners.every(s=>s.dead||s.msp);
       if(appearT>=0){appearT-=dt;if(appearT<=0){appearT=-1;if(ready()){armed=false;appear();}}}
       else if(checkT<=0){checkT=.5;if(ready()){appearT=2.5;G.toast('Ein Kichern im Nebel. Da kommt jemand!');G.beep(500,.8,'sine',.05,300);}}}
@@ -303,7 +310,7 @@ MVZ.mod('swamp',function(G){
   }
   HOOK.kill.push((z,reward)=>{
     if(z.hexT0&&z!==boss){z.t=z.hexT0;}
-    if(z!==boss)return;
+    if(z!==boss&&!(z.net&&z.t&&z.t.k===BOSS.id&&here()))return;
     const d=D(),first=!d.won;d.won=(d.won||0)+1;
     try{dropLoot(z.x,z.z);}catch(e){err(e);}
     try{const ps=G.shared.pass;if(ps&&ps.addPoints)ps.addPoints(BOSS.pass);}catch(e){err(e);}
@@ -318,6 +325,7 @@ MVZ.mod('swamp',function(G){
   HOOK.death.push(()=>{
     bubbles.length=0;
     if(!alive())return;
+    if(boss.net||mpOthers())return;                  // Mehrspieler: die anderen kämpfen weiter
     if(boss.hexT0)unhex(boss);
     boss.hp=boss.max;boss.burn=0;phase=1;boss.speed=BOSS.speed;tk=null;selfT=0;nextTrick();
     G.toast('Die '+BOSS.name+' hat sich wieder voll geheilt.');bar();

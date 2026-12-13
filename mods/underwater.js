@@ -251,14 +251,14 @@ MVZ.mod('underwater',function(G){
   function warn(t){if(t===warnKey)return;warnKey=t;warnEl.hidden=!t;if(t)warnEl.textContent=t;}
   function drawBar(){
     const u=uwNow()>0&&G.state!=='menu';
-    const b=bossAlive()?boss:null;
+    const b=bossAlive()?boss:hostHereU()?mirrorBoss():null;
     const sig=u?Math.ceil(air)+'|'+Math.round(airMax())+'|'+(b?Math.ceil(b.hp/b.max*200)+'|'+phase:'-'):'off';
     if(sig===barSig)return;barSig=sig;
     bar.hidden=!u;if(!u)return;
     const mx=airMax(),f=clamp(air/mx,0,1);
     airTxt.textContent=(isUnder()?'':'Lager · ')+Math.ceil(air)+' / '+Math.round(mx)+' s';airFill.style.width=(f*100)+'%';
     airRow.classList.toggle('low',f<AIR.warn&&isUnder());
-    bossRow.hidden=!b;if(b){const bf=clamp(b.hp/b.max,0,1);bossName.textContent=BOSSES[b.uwBoss-1].name;bossTxt.textContent='Phase '+phase+' · '+Math.ceil(bf*100)+' %';bossFill.style.width=(bf*100)+'%';}
+    bossRow.hidden=!b;if(b){const bf=clamp(b.hp/b.max,0,1);bossName.textContent=BOSSES[(b.uwBoss||b.t.uwBoss)-1].name;bossTxt.textContent='Phase '+phase+' · '+Math.ceil(bf*100)+' %';bossFill.style.width=(bf*100)+'%';}
   }
 
   /* ================= Luft ================= */
@@ -301,7 +301,9 @@ MVZ.mod('underwater',function(G){
     /* Tor zum Boss */
     const g=f.gate;if(g.kind&&g.kind!=='anchor'&&g.kind!=='heat'){gateSolid=add(g.x0+2,g.z0,g.x1-2,g.z1,12,op);gateSolid.dead=gateOpen(n);}
   });
-  function gateOpen(n){const k=UW[n-1].gate;if(!k)return true;if(k==='key')return !!D().keyDoor;return has(k);}
+  function gateOwn(n){const k=UW[n-1].gate;if(!k)return true;if(k==='key')return !!D().keyDoor;return has(k);}
+  /* Mehrspieler (13.12.): Hat ein Mitspieler in dieser Welt das Tor zum Boss offen (Leuchtqualle, Schlüssel, Kompass), ist es für alle offen, bis man die Welt verlässt */
+  function gateOpen(n){return gateOwn(n)||!!(RT&&RT.netGate&&curN()===n);}
   function syncSolids(){
     const n=curN();if(!n)return;let ch=false;const d=D();
     if(toneSolid&&toneSolid.dead!==!!d.tone[n-1]){toneSolid.dead=!!d.tone[n-1];ch=true;}
@@ -493,13 +495,45 @@ MVZ.mod('underwater',function(G){
     r.pos++;toneDots();
     if(r.pos>=r.seq.length){r.busy=true;const d=D();d.tone[r.n-1]=1;toneMsg('Richtig! Die Tür geht auf.');
       [784,988,1175,1568].forEach((f,k)=>setTimeout(()=>G.beep(f,.16,'triangle',.06),300+k*120));
+      mpSend({a:'tone',n:r.n});
       setTimeout(()=>{if(toneRun===r){closeBox();syncSolids();G.banner('Tür offen!');G.toast('Die Muscheltür ist offen. Dahinter ist eine Schatzgrotte!');G.save();}},1200);}
   }
   function useKeyDoor(){
     const d=D();if(d.keyDoor)return;
     if(!has('key')){G.toast('Die große Muscheltür ist fest verschlossen. Du brauchst einen Muschelschlüssel. Der Boss in den Ruinen hat einen.');G.SND.no();return;}
     d.keyDoor=true;syncSolids();G.banner('Tür offen!');G.toast('Der Muschelschlüssel passt! Der Weg zum Boss ist frei.');G.SND.quest();G.save();
+    mpSend({a:'key',n:curN()});
   }
+  /* ================= Mehrspieler (13.12., Kanal 'uwz') =================
+     Muscheltür (Tonrätsel) und große Muscheltür: wer sie öffnet, öffnet sie für alle in dieser Welt (auch im Spielstand der anderen).
+     Boss: Ist der Gastgeber in derselben Welt, ruft nur er den Boss (sobald irgendein Spieler in die Arena schwimmt). Besiegt er ihn,
+     bekommt jeder Spieler hier seine eigene Belohnung und den Boss gutgeschrieben (damit geht bei jedem das nächste Welt-Tor auf). */
+  const UCH='uwz';
+  const umr=()=>{try{const m=G.shared.mp;return m&&m.role||null;}catch(e){return null;}};
+  function mpSend(d){try{const m=G.shared.mp;if(m&&m.role&&m.send)m.send(UCH,d);}catch(e){}}
+  const hostHereU=()=>!!(G.NET&&G.NET.guest);
+  const remotesU=()=>{try{return(G.NET.remotes||[]).filter(r=>r&&r.alive!==false);}catch(e){return[];}};
+  G.mpChans=G.mpChans||{};
+  G.mpChans[UCH]=(m,from)=>{try{uwGot(m,from|0);}catch(e){err(e);}};
+  function uwGot(m,from){
+    if(!m)return;const n=curN(),d=D();
+    if(m.a==='tone'&&n&&(m.n|0)===n&&!d.tone[n-1]){d.tone[n-1]=1;if(toneRun&&toneRun.n===n)closeBox();syncSolids();G.banner('Tür offen!');G.toast('Ein Mitspieler hat die Muscheltür geöffnet. Dahinter ist eine Schatzgrotte!');G.save();}
+    else if(m.a==='key'&&n&&(m.n|0)===n&&!d.keyDoor){d.keyDoor=true;syncSolids();G.banner('Tür offen!');G.toast('Ein Mitspieler hat die große Muscheltür aufgeschlossen. Der Weg zum Boss ist frei.');G.SND.quest();G.save();}
+    else if(m.a==='g'&&n&&(m.n|0)===n&&RT&&!RT.netGate){RT.netGate=true;syncSolids();if(!gateOwn(n))G.toast('Ein Mitspieler hat das Tor zum Boss geöffnet. Es bleibt für dich offen.');}
+    else if(m.a==='boss'&&n&&(m.n|0)===n&&umr()==='guest'){const k=BOSSES[n-1]&&BOSSES[n-1].id;for(const z of G.zombies)if(z.net&&z.t&&z.t.k===k&&!z.dead)z.dead=true;bossWin({uwBoss:n,x:P.x,z:P.z,net:true});}
+    else if(m.a==='hello'&&n){netTold=2;tellU(n);}   // sofort antworten (auch wenn ich gerade ein Fenster offen habe)
+  }
+  let netTold=0,helloU=0;
+  function tellU(n){const d=D();if(d.tone[n-1])mpSend({a:'tone',n});if(gateOwn(n)){mpSend({a:'g',n});if(UW[n-1].gate==='key')mpSend({a:'key',n});}}
+  function netTickU(dt){
+    const n=curN();if(!n||!RT||!umr())return;
+    /* Gast: beim Ankommen einmal nachfragen (alle 2 s, bis zu 3 Mal) */
+    if(hostHereU()&&(RT.helloN|0)<3){helloU-=dt;if(helloU<=0){helloU=2;RT.helloN=(RT.helloN|0)+1;mpSend({a:'hello',n});}}
+    if(!remotesU().length)return;
+    netTold-=dt;if(netTold>0)return;netTold=2;   // Vorschlag: alle 2 s, so bekommen es auch später Beitretende
+    tellU(n);
+  }
+  const mirrorBoss=()=>{const n=curN();if(!n)return null;const k=BOSSES[n-1].id;for(const z of G.zombies)if(z.net&&z.t&&z.t.k===k&&!z.dead&&!(z.dying>0))return z;return null;};
 
   /* ================= Delfin ================= */
   let dol=null,riding=false,rideUp=0;
@@ -673,6 +707,7 @@ MVZ.mod('underwater',function(G){
   /* ================= Boss besiegt ================= */
   function bossWin(z){
     const n=z.uwBoss,b=BOSSES[n-1],d=D(),first=!d.boss[n-1];d.boss[n-1]=(d.boss[n-1]||0)+1;
+    if(!z.net&&umr()==='host'&&remotesU().length)mpSend({a:'boss',n});
     const x=z.x,zz=z.z,drop=(it,i,k)=>{const a=i/k*6.283;let px=x+Math.cos(a)*2,pz=zz+Math.sin(a)*2;if(G.tileAt(px,pz)!=='G'){px=x;pz=zz;}G.dropItem(px,pz,it);};
     const items=[];
     if(first||Math.random()<BREW.partAgain)items.push({k:'uwteil'});
@@ -761,10 +796,11 @@ MVZ.mod('underwater',function(G){
       else if(c.gate==='compass')hint('compass','Die Wirbel werfen dich zurück. Mit dem Tiefsee-Kompass findest du den Weg. Der Glut-Aal hat einen.');}}
     /* Boss */
     if(boss&&!bossAlive()&&!(boss.dying>0))bossGone();
-    if(n&&!boss){
+    if(n&&!boss&&!hostHereU()){
       if(appearT>=0){appearT-=dt;if(appearT<=0){appearT=-1;appear();}}
-      else if(armed&&P.x>feat().arena&&!G.inLager(P.x,P.z)){appearT=2;G.toast('Das Wasser bebt. Etwas Großes kommt!');G.noise(1.2,.2,110);}
+      else if(armed&&[P].concat(remotesU()).some(b=>b.x>feat().arena&&!G.inLager(b.x,b.z))){appearT=2;G.toast('Das Wasser bebt. Etwas Großes kommt!');G.noise(1.2,.2,110);}
     }
+    netTickU(dt);
     if(dark&&!has('light'))curWarn='Stockdunkel!';
     else if(fxs.some(q=>q.warn>0&&hyp(q.x-P.x,q.z-P.z)<q.r+1.5))curWarn='Weg aus dem Kreis!';
     else if(rings.length)curWarn='Welle! Schwimm nach oben!';

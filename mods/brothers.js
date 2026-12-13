@@ -38,6 +38,11 @@ MVZ.mod('brothers',function(G){
   let tdmg=0;
   const alive=()=>!!bro&&!bro.dead&&!(bro.dying>0);
   const data=()=>G.data('brothers',{kills:{}});
+  /* 13.12. Mehrspieler: nur der Gastgeber lässt den Bruder erscheinen. Ein Gast in derselben Welt nimmt den Spiegel als seinen Boss (Leiste, Phase)
+     und bekommt beim Sieg Zähler, Beute und Pass-Punkte selbst. Stirbt nur einer, heilt sich der Bruder nicht. */
+  const mpGuest=()=>{try{const m=G.shared.mp;return !!(m&&m.guestHere&&m.guestHere());}catch(e){return false;}};
+  const mpOthers=()=>{try{const m=G.shared.mp;return !!(m&&m.othersAlive&&m.othersAlive());}catch(e){return false;}};
+  const mirror=T=>{if(!T)return null;for(const z of G.zombies)if(z.net&&z.t===T&&!z.dead&&!(z.dying>0))return z;return null;};
   const killsOf=w=>{const d=data();if(!d.kills||typeof d.kills!=='object')d.kills={};return d.kills[w]||0;};
   const lerp=(a,b,t)=>a+(b-a)*t;
   const rnd=(a,b)=>a+Math.random()*(b-a);
@@ -283,7 +288,9 @@ MVZ.mod('brothers',function(G){
     for(let i=0;i<later.length;i++){const l=later[i];l[0]-=dt;if(l[0]<=0){later.splice(i--,1);try{l[1]();}catch(e){err(e);}}}
     if(bro&&(bro.dead||G.zombies.indexOf(bro)<0))gone();
     const w=G.S.world;
-    if(!bro&&DEFS[w]){
+    if(!bro&&DEFS[w]&&mpGuest()){appearT=-1;const m=mirror(TYPES[w]);
+      if(m){bro=m;def=DEFS[w];armed=false;phase=m.hp<m.max*PHASE2?2:1;barSig='';if(m.hp>=m.max*.95){G.banner('Mini-Boss!');G.toast(def.name+', ein Bruder des Zombiebosses, ist da! '+def.intro);}bar();}}
+    else if(!bro&&DEFS[w]){
       checkT-=dt;
       const ready=()=>armed&&G.S.world===w&&G.spawners.length>0&&G.spawners.every(s=>s.dead||s.msp);
       if(appearT>=0){appearT-=dt;if(appearT<=0){appearT=-1;if(ready()){armed=false;appear();}}}
@@ -393,7 +400,7 @@ MVZ.mod('brothers',function(G){
   }
   HOOK.kill.push((z,reward)=>{
     if(z.t===DECOY){G.puff(z.x,z.y+1.4,z.z,[.6,.45,.85],14);return;}
-    if(z!==bro)return;
+    if(z!==bro){if(!(z.net&&DEFS[G.S.world]&&z.t===TYPES[G.S.world]))return;def=DEFS[G.S.world];}
     const w=G.S.world,d=data();if(!d.kills||typeof d.kills!=='object')d.kills={};d.kills[w]=(d.kills[w]||0)+1;
     try{dropLoot(z.x,z.z);}catch(e){err(e);}
     try{const ps=G.shared.pass;if(ps&&ps.addPoints)ps.addPoints(def.pass);}catch(e){err(e);}
@@ -408,6 +415,7 @@ MVZ.mod('brothers',function(G){
   HOOK.death.push(()=>{
     clearFight();
     if(!alive())return;
+    if(bro.net||mpOthers())return;                   // Mehrspieler: die anderen kämpfen weiter
     bro.hp=bro.max;bro.burn=0;phase=1;bro.speed=def.speed;nextTrick();
     G.toast(def.name+' hat sich wieder voll geheilt.');bar();
   });

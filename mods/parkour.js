@@ -70,9 +70,13 @@ MVZ.mod('parkour',function(G){
     for(const z of G.zombies)if(!z.dead&&!(z.dying>0)&&z.aggro&&hyp(z.x-P.x,z.z-P.z)<CFG.fight)return'Nicht mitten im Kampf. Besiege erst die Zombies.';
     return'';
   }
+  const mpGate=(n,a,o)=>{try{const m=G.shared.mp;return !!(m&&m.gate&&m.gate(n,a,o));}catch(e){return false;}};   // 13.12.: im Mehrspieler für alle starten (mods/mp.js)
+  (G.mpEvents=G.mpEvents||{})['parkour:start']={fn:(d,i)=>{if(!i.mine&&R)return;if(!i.mine)G.toast(mpWho(i.from)+' startet ein Parkour-Rennen. Du bist dabei!');start(d.a[0]);}};
+  const mpWho=id=>{try{return G.shared.mp.nameOf(id);}catch(e){return'Ein Mitspieler';}};
   function start(id){
     const c=COURSES.find(q=>q.id===id);if(!c)return false;
     const w=whyStart();if(w){G.toast(w);G.SND.no();return false;}
+    if(mpGate('parkour:start',[id]))return true;   // Gastgeber verteilt, dann startet das Rennen bei allen
     closeWin();
     try{const m=SH.mining;if(m&&m.building)m.building=false;}catch(e){}
     try{const mo=SH.mount;if(mo&&mo.riding&&mo.toggle)mo.toggle();}catch(e){}

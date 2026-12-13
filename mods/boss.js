@@ -32,6 +32,11 @@ MVZ.mod('boss',function(G){
   const alive=()=>!!boss&&!boss.dead&&!(boss.dying>0);
   const lerp=(a,b,t)=>a+(b-a)*t,sm=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
   const data=()=>G.data('boss',{kills:0});
+  /* 13.12. Mehrspieler: Der Gastgeber lässt den Boss erscheinen und rechnet ihn. Ein Gast in derselben Welt nimmt den Spiegel als „seinen“ Boss
+     (Leiste, Phase, Blutmond) und bekommt beim Sieg Zähler, Beute und Erfolg selbst. Stirbt nur einer, heilt sich der Boss nicht. */
+  const mpGuest=()=>{try{const m=G.shared.mp;return !!(m&&m.guestHere&&m.guestHere());}catch(e){return false;}};
+  const mpOthers=()=>{try{const m=G.shared.mp;return !!(m&&m.othersAlive&&m.othersAlive());}catch(e){return false;}};
+  const mirror=()=>{for(const z of G.zombies)if(z.net&&z.t===TYPE&&!z.dead&&!(z.dying>0))return z;return null;};
 
   /* ================= Aussehen ================= */
   const TYPE=G.ZT.B1={k:'B1',name:NAME,hp:HP,dmg:DMG,roll:ROLL,coins:0,xp:XP,speed:SPEED,size:SIZE};
@@ -310,7 +315,9 @@ MVZ.mod('boss',function(G){
     for(let i=0;i<later.length;i++){const l=later[i];l[0]-=dt;if(l[0]<=0){later.splice(i--,1);l[1]();}}
     if(boss&&(boss.dead||G.zombies.indexOf(boss)<0))gone();
     /* Erscheinen: Welt 2, alle Spawner zerstört */
-    if(!boss){
+    if(!boss&&mpGuest()){appearT=-1;const m=mirror();
+      if(m){boss=m;armed=false;phase=m.hp<m.max*PHASE2?2:1;blood(true);if(m.hp>=m.max*.95){G.banner('Mini-Boss!');G.toast(NAME+', '+TITLE+', ist da!');}bar();}}
+    else if(!boss){
       checkT-=dt;
       if(appearT>=0){appearT-=dt;if(appearT<=0){appearT=-1;if(armed&&G.S.world===WORLD&&G.spawners.length&&G.spawners.every(s=>s.dead||s.msp)){armed=false;appear();}}}
       else if(checkT<=0){checkT=.5;if(armed&&G.S.world===WORLD&&G.spawners.length&&G.spawners.every(s=>s.dead||s.msp))appearT=APPEAR;}
@@ -386,7 +393,7 @@ MVZ.mod('boss',function(G){
   });
 
   HOOK.kill.push((z,reward)=>{
-    if(z!==boss)return;
+    if(z!==boss&&!(z.net&&z.t===TYPE))return;
     const d=data();d.kills=(d.kills||0)+1;
     dropLoot(z.x,z.z);
     G.puff(z.x,2,z.z,[.32,.14,.42],30);G.puff(z.x,3,z.z,[.24,.46,.22],20);
@@ -401,6 +408,7 @@ MVZ.mod('boss',function(G){
   HOOK.death.push(()=>{
     clearFight();
     if(!alive())return;
+    if(boss.net||mpOthers())return;                  // Mehrspieler: die anderen kämpfen weiter
     boss.hp=boss.max;boss.burn=0;phase=1;throwT=G.rnd(THROW.p1[0],THROW.p1[1]);cloudT=CLOUD.first;
     G.toast(NAME+' hat sich wieder voll geheilt.');
     bar();

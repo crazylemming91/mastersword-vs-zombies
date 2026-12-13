@@ -186,9 +186,21 @@ MVZ.mod('kevin',function(G){
   }
   function combine(){
     const d=data();if(d.active||d.scrolls<NEED)return false;
+    if(mpGate('kevin:summon',[]))return true;   // 13.12.: Kevin kommt beim Gastgeber, für alle
     d.scrolls-=NEED;if(!summon()){d.scrolls+=NEED;return false;}
     return true;
   }
+  /* 13.12. Mehrspieler (mods/mp.js): Kevin lebt nur beim Gastgeber (die Gäste sehen ihn als Spiegel). Wer ruft, zahlt die Rollen.
+     Besiegt: jeder Mitspieler bekommt die volle Kevin-Belohnung (XP und Belohnung zum Aussuchen), auch wenn er Kevin schon einmal besiegt hat. */
+  const mpGate=(n,a,o)=>{try{const m=G.shared.mp;return !!(m&&m.gate&&m.gate(n,a,o));}catch(e){return false;}};
+  const mpRole=()=>{try{const m=G.shared.mp;return m&&m.online&&m.online()?m.role:null;}catch(e){return null;}};
+  const mpWho=id=>{try{return G.shared.mp.nameOf(id);}catch(e){return'Ein Mitspieler';}};
+  {const ME=G.mpEvents=G.mpEvents||{};
+    ME['kevin:summon']={allow:()=>data().active?'Der Riesen-Kevin ist schon unterwegs.':true,
+      fn:(x,i)=>{const d=data();
+        if(mpRole()==='guest'){if(i.mine&&!i.late)d.scrolls=Math.max(0,d.scrolls-NEED);if(!i.late){G.banner('Riesen-Kevin!');G.toast((i.mine?'Du hast':mpWho(i.from)+' hat')+' den Riesen-Kevin gerufen! Er ist beim Gastgeber in Welt '+(G.S.world+1)+'.');}return;}
+        if(i.mine)combine();else if(summon())G.toast(mpWho(i.from)+' hat den Riesen-Kevin gerufen!');}};
+    ME['kevin:won']={fn:(x,i)=>{if(i.mine||mpRole()!=='guest')return;const d=data();d.kills++;d.rewards++;win={t:0,ban:false,xp:Math.round(XP_LEVELS*G.xpNeed())};G.save();}};}
 
   /* ---------- Sprung: Nebel-Explosion, Zombies, Kevin ist weg ---------- */
   function helpers(x,z,max){
@@ -295,6 +307,7 @@ MVZ.mod('kevin',function(G){
       z.t=Object.assign({},z.t,{xp:mul>0?d.xp/mul:d.xp});}
     d.active=false;d.frac=0;d.kills++;d.rewards++;kev=null;
     win={t:0,ban:false,xp:reward?0:d.xp};
+    try{if(mpRole()==='host')G.shared.mp.syncEvent('kevin:won',{});}catch(e){}
     burst(z.x,z.z,1.2,.4,14);
   }
   const onKill=(z,reward,head)=>{

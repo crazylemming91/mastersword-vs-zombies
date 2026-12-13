@@ -104,7 +104,18 @@ MVZ.mod('story',function(G){
     if(!guardsUp)spawnGuards();
     const n=guardsNear();
     if(n>0){G.toast('Besiege erst die Wachen! Noch '+n+(n===1?' Wache.':' Wachen.'));try{G.SND.no();}catch(e){}return;}
+    if(mpGate('story:free',[w]))return;   // 13.12.: im Mehrspieler für alle
     free(w);}
+  /* 13.12. Mehrspieler (mods/mp.js): Befreit einer einen Dorfbewohner, ist er bei allen befreit (wohnt bei jedem im Lager).
+     Wer ihn schon hatte, bekommt als Dank 20 Pass-Punkte und 250 Münzen je Welt-Nummer (Vorschlag). */
+  const mpGate=(n,a,o)=>{try{const m=G.shared.mp;return !!(m&&m.gate&&m.gate(n,a,o));}catch(e){return false;}};
+  const mpWho=id=>{try{return G.shared.mp.nameOf(id);}catch(e){return'Ein Mitspieler';}};
+  (G.mpEvents=G.mpEvents||{})['story:free']={fn:(x,i)=>{const k=x.a[0]|0;if(!V[k])return;
+    if(free(k)){if(!i.mine)G.toast(mpWho(i.from)+' hat '+V[k].name+' befreit. Jetzt wohnt '+V[k].name+' auch in deinem Lager!');return;}
+    if(i.mine||i.late)return;
+    try{if(G.shared.pass&&G.shared.pass.addPoints)G.shared.pass.addPoints(20);}catch(e){}
+    const c=250*(k+1);G.addCoins(c);
+    G.toast(mpWho(i.from)+' hat '+V[k].name+' befreit. Du hilfst mit: +'+G.fmt(c)+' Münzen und 20 Pass-Punkte.');}};
   function free(i){
     const d=data(),v=V[i];if(!v||d.freed[i])return false;
     d.freed[i]=true;
@@ -316,5 +327,5 @@ MVZ.mod('story',function(G){
     get villagers(){const d=data();return V.map((v,i)=>({name:v.name,job:v.job,world:i,perk:v.perk,freed:!!d.freed[i],home:{x:v.home[0],z:v.home[1]}}));},
     get letters(){const d=data();return LETTERS.map((t,i)=>({text:t,got:!!d.letters[i]}));},
     get cage(){return cagePos;},get letterPos(){return letterPos;},get guards(){return guardsNear();},get open(){return letOpen;},
-    free,giveLetter,goal,read:openLetter,close:closeLetter,talk,spawnGuards,giftReady,V,LETTERS,data};
+    free,tryFree,giveLetter,goal,read:openLetter,close:closeLetter,talk,spawnGuards,giftReady,V,LETTERS,data};
 });

@@ -34,7 +34,16 @@ MVZ.mod('tower',function(G){
   /* Mehrspieler (Vorschlag): Index = Spieler im Turm (1 bis 4), gilt für jedes neue Stockwerk. Allein bleibt alles wie vorher.
      Schalter: so viele Farben mehr (höchstens 9). Platten: so viele mehr (höchstens 5) und weniger Zeit (mindestens 6 s). */
   const MP={seq:[0,1,2,3],plates:[0,1,1,2],time:[1,.85,.75,.7]};
-  const np=()=>{try{return G.players?Math.max(1,Math.min(4,G.players()|0)):1;}catch(e){return 1;}};
+  /* Mehrspieler (13.12., Fehlerbericht des Vaters): Ist der Gastgeber im Turm, gilt SEIN Stockwerk für alle. Er schickt den Stand auf Kanal 'tw'
+     (bei jeder Änderung, sonst alle 1,5 s). Gäste schicken nur Wünsche (Schalter, Tür, Treppe). Geht er die Treppe hinauf, kommen alle mit. */
+  const TCH='twr';   // 'tw' gehört schon tageswerk.js
+  const mpo=()=>G.shared.mp;
+  const role=()=>{try{const m=mpo();return m&&m.role||null;}catch(e){return null;}};
+  const hostHere=()=>!!(G.NET&&G.NET.guest);
+  const leadHere=()=>role()==='host'&&!!(G.NET&&G.NET.remotes&&G.NET.remotes.length);
+  function tsend(d,latest){try{const m=mpo();if(m&&m.role&&m.send)m.send(TCH,d,latest?{latest:true}:undefined);}catch(e){}}
+  const bodies=()=>{const a=[P];try{for(const r of G.NET.remotes||[])if(r&&r.alive!==false)a.push(r);}catch(e){}return a;};
+  const np=()=>{try{if(role()==='guest'&&!hostHere())return 1;return G.players?Math.max(1,Math.min(4,G.players()|0)):1;}catch(e){return 1;}};
   const HEAL_DONE=.25;                        // nach jeder Etage: 25 % Leben zurück
   const BOSS_DELAY=2.2;
   /* Wächter alle 10 Stockwerke (Namen sind Platzhalter / Vorschlag) */
@@ -216,16 +225,18 @@ MVZ.mod('tower',function(G){
     later.push([1.2,()=>showBox(n>=TOP?'Turm geschafft!':'Stockwerk '+n+' geschafft!',n>=TOP?'Du hast alle 50 Stockwerke bezwungen. Unglaublich!':'Der Wächter ist besiegt. Hier ist deine Belohnung:',
       lines.map(t=>'<div class="twRw">'+G.esc(t)+'</div>').join('')+(it?'<div class="twNote">Anlegen kannst du es im Inventar unter „Verstärken“.</div>':''),[{t:'Weiter',fn:closeBox}])]);
   }
-  function climb(){
-    if(!on()||!R.F.done||G.state!=='play')return false;
+  function climb(net){
+    if(!on()||!R.F.done||(!net&&G.state!=='play'))return false;
+    if(hostHere()&&!net){if(R.n>=TOP){leave(true);return true;}tsend({a:'act',k:'up'});G.toast('Alle gehen zusammen die Treppe hinauf.');return true;}
     if(R.n>=TOP){leave(true);return true;}
     setupFloor(R.n+1);return true;
   }
 
   /* ---------- Rätsel ---------- */
-  function press(j){
-    if(!on()||G.state!=='play')return false;
+  function press(j,net){
+    if(!on()||(!net&&G.state!=='play'))return false;
     const F=R.F;if(F.kind!=='seq'||F.done||F.lock>0)return false;
+    if(hostHere()&&!net){F.flash[j]=.35;tsend({a:'act',k:'sw',j});G.beep(392+j*98,.08,'square',.03);return true;}
     F.flash[j]=.35;
     if(F.seq[F.step]===j){F.step++;G.beep(392+j*98,.16,'square',.06);barSig='';
       if(F.step>=F.seq.length){G.toast('Richtig! Alle Schalter in der richtigen Reihenfolge.');complete();}
@@ -235,10 +246,11 @@ MVZ.mod('tower',function(G){
     const live=countTw('twPen');spawnSome(Math.min(SEQ_PEN,SEQ_PEN_MAX-live),{twPen:1},6,10);
     return false;
   }
-  function door(i){
-    if(!on()||G.state!=='play')return false;
+  function door(i,net){
+    if(!on()||(!net&&G.state!=='play'))return false;
     const F=R.F;if(F.kind!=='doors'||F.done)return false;
     const dd=F.doors[i];if(!dd||dd.bad)return false;
+    if(hostHere()&&!net){tsend({a:'act',k:'door',i});return true;}
     if(dd.ok){G.toast('Richtig! Das ist der echte Ausgang.');complete();return true;}
     dd.bad=true;barSig='';texts();G.beep(110,.4,'sawtooth',.08,-30);G.noise(.3,.2,400);
     G.toast('Das war eine Scheintür! Lies den Hinweis noch einmal.');
@@ -270,6 +282,75 @@ MVZ.mod('tower',function(G){
       F.mode='rest';F.st=STOMP.rest;return;}
     if(F.st<=0){F.mode='walk';F.st=rnd(b.every[0],b.every[1]);}
   }
+
+  /* ================= Mehrspieler: Stockwerk teilen ================= */
+  let syncT=0,syncAge=0,syncSig='',helloT=0;
+  function snapshot(){
+    const F=R.F,o={n:R.n,rid:R.rid,k:F.kind,dn:F.done?1:0};
+    if(F.kind==='seq'){o.sq=F.seq.join('');o.st=F.step;o.lk=F.lock>0?1:0;}
+    else if(F.kind==='plates'){o.pl=F.pl.map(p=>[p.x,p.z,p.on]);o.T=F.T;o.lf=Math.ceil(F.left);}
+    else if(F.kind==='doors'){o.dr=F.doors.map(q=>[q.col,q.ok?1:0,q.bad?1:0,q.lamps|0]);o.fl=F.flag===undefined?-1:F.flag;o.ct=F.ctype;o.cl=F.clue;}
+    else if(F.kind==='fight'){o.wv=F.wave;o.ws=F.waves;}
+    else if(F.kind==='boss'){o.bm=F.z&&alive(F.z)?[F.mode,Math.round((F.cx||0)*10)/10,Math.round((F.cz||0)*10)/10]:null;}
+    return o;
+  }
+  function pushState(force){
+    if(!R||!on()||!R.F)return;const st=snapshot(),sig=JSON.stringify(st);
+    if(!force&&sig===syncSig&&syncAge<1.5)return;syncSig=sig;syncAge=0;st.a='st';tsend(st,!force);
+  }
+  G.mpChans=G.mpChans||{};
+  G.mpChans[TCH]=(d,from)=>{try{tgot(d,from|0);}catch(e){err(e);}};
+  function tgot(d,from){
+    if(!d||!R||!on())return;
+    if(role()==='host'){
+      if(d.a==='hello'){pushState(true);return;}
+      if(d.a!=='act')return;
+      if(d.k==='sw')press(d.j|0,true);else if(d.k==='door')door(d.i|0,true);else if(d.k==='up')climb(true);
+      pushState(true);return;}
+    if(d.a==='st'&&hostHere())apply(d);
+  }
+  /* Gast: Stockwerk und Aufgabe des Gastgebers übernehmen */
+  function apply(d){
+    const n=clamp(d.n|0,1,TOP);
+    if(R.n!==n||R.hostRid!==d.rid||!R.F||R.F.kind!==d.k){
+      R.hostRid=d.rid;R.synced=true;
+      for(const z of G.zombies)if(z.tw)z.dead=true;
+      R.n=n;R.F=makeFloor(n);setFix(R.F);try{G.refresh();}catch(e){err(e);}
+      P.x=START.x;P.z=START.z;P.y=0;P.vy=0;P.yaw=START.yaw;P.kx=P.kz=0;P.protect=Math.max(P.protect,2);
+      G.banner('Stockwerk '+n);later.push([.9,()=>{if(on()&&R.n===n&&R.F)G.toast(R.F.intro);}]);}
+    R.synced=true;R.syncT=0;
+    const F=R.F;
+    if(F.kind==='seq'&&d.sq){const s=String(d.sq).split('').map(Number);if(s.join('')!==F.seq.join(''))F.seq=s;
+      if((d.st|0)>F.step)G.beep(392+F.seq[(d.st|0)-1]*98,.16,'square',.06);if(d.lk&&!(F.lock>0)){G.beep(110,.4,'sawtooth',.08,-30);G.toast('Falsch! Fangt von vorn an. Schaut auf die Tafel an der Säule.');}
+      F.step=d.st|0;F.lock=d.lk?SEQ_LOCK:0;}
+    else if(F.kind==='plates'&&Array.isArray(d.pl)){F.pl=d.pl.map(p=>({x:+p[0],z:+p[1],on:p[2]?1:0}));F.T=d.T|0;F.left=+d.lf||0;}
+    else if(F.kind==='doors'&&Array.isArray(d.dr)){const was=F.doors?F.doors.filter(q=>q.bad).length:0;
+      F.doors=d.dr.map((q,i)=>({x:DOORX[i],col:q[0]|0,ok:!!q[1],bad:!!q[2],lamps:q[3]|0}));F.flag=d.fl>=0?d.fl:undefined;F.ctype=d.ct;F.clue=d.cl;F.intro='Nur eine Tür ist der echte Ausgang. '+d.cl;
+      if(F.doors.filter(q=>q.bad).length>was)G.toast('Das war eine Scheintür! Lest den Hinweis noch einmal.');}
+    else if(F.kind==='fight'){F.wave=d.wv|0;F.waves=d.ws|0;}
+    else if(F.kind==='boss'){const bm=d.bm,gw=R.gw;
+      if(bm&&bm[0]==='warn'&&!gw)R.gw={cx:+bm[1],cz:+bm[2],t:F.k>=4?STOMP.warn2:STOMP.warn};
+      else if(gw&&(!bm||bm[0]!=='warn'))guestStomp();}
+    if(d.dn&&!F.done)complete();
+    barSig='';texts();
+  }
+  /* Gast: Stampfer des Wächters, ausweichen und getroffen werden auf dem eigenen Gerät */
+  function guestStomp(){
+    const g=R&&R.gw;if(!g)return;R.gw=null;const F=R.F;if(!F||!F.b)return;
+    fx.push({k:'s',x:g.cx,z:g.cz,t:0});G.noise(.5,.35,160);G.puff(g.cx,.3,g.cz,[.6,.5,.7],20);
+    if(hyp(P.x-g.cx,P.z-g.cz)<=STOMP.r&&P.y<1.2&&P.inv<=0&&P.protect<=0){
+      if(G.damagePlayer(F.b.stomp*R.href,true,{x:g.cx,z:g.cz,tw:1,stomp:1})!==0){const dx=P.x-g.cx,dz=P.z-g.cz,l=hyp(dx,dz)||1;P.kx+=dx/l*10;P.kz+=dz/l*10;}}
+  }
+  function netTick(dt){
+    if(hostHere()){helloT-=dt;R.syncT=(R.syncT||0)+dt;if((!R.synced||R.syncT>4)&&helloT<=0){helloT=2;tsend({a:'hello'});}return;}   // Vorschlag: alle 2 s nachfragen
+    if(R.synced){R.synced=false;R.gw=null;const F=R.F;
+      /* Gastgeber weg: Kampf und Wächter fangen auf meinem Gerät neu an */
+      if(F&&!F.done){if(F.kind==='fight'){F.wave=0;F.breakT=1.6;}else if(F.kind==='boss'){F.z=null;F.delay=BOSS_DELAY;F.mode='walk';}}
+      G.toast('Der Gastgeber ist nicht mehr im Turm. Du spielst hier allein weiter.');}
+    if(leadHere()){syncT+=dt;syncAge+=dt;if(syncT>=.15){syncT=0;pushState(false);}}
+  }
+  /* 13.12.: auch wenn beim Gastgeber ein Fenster offen ist (HOOK.update ruht), geht der Stand weiter an die Gäste (mods/mp.js ruft G.mpIdle) */
+  (G.mpIdle=G.mpIdle||[]).push(dt=>{try{if(R&&leadHere()){syncT+=dt;syncAge+=dt;if(syncT>=.15){syncT=0;pushState(false);}}}catch(e){console.error('Mod-Fehler',e);}});
 
   /* ================= Hooks im Kampf ================= */
   HOOK.kill.push(z=>{
@@ -303,7 +384,7 @@ MVZ.mod('tower',function(G){
     dd.from=from;dd.run=1;dd.runs=(dd.runs||0)+1;dd.seen=true;S.maps[idx]=true;
     S.hp=G.maxHp();P.stam=G.stamMax();
     leaving=true;try{G.travel(idx);}finally{leaving=false;}
-    R={from,n,F:null,dref:baseDmg(),href:G.maxHp(),kills:0,start:n};
+    R={from,n,F:null,dref:baseDmg(),href:G.maxHp(),kills:0,start:n,rid:Math.random().toString(36).slice(2,8),hostRid:null,synced:false,gw:null,syncT:0};
     snap.ok=false;later.length=0;clearAnimals();
     setupFloor(n);
     return true;
@@ -409,12 +490,14 @@ MVZ.mod('tower',function(G){
     MOD.fog[0]=FOG[0];MOD.fog[1]=FOG[1];for(let j=0;j<3;j++){MOD.sky[j]=SKY[j];MOD.light[j]=LIGHT[j];}
     if(!R){if(!back){strandT+=dt;if(strandT>1.5){strandT=0;goHome(peek().from||0,true);G.toast('Der Turm ist gerade geschlossen.');}}return;}
     P.x=clamp(P.x,IN.x0,IN.x1);P.z=clamp(P.z,IN.z0,IN.z1);
-    for(const z of G.zombies)if(!z.tw&&!z.dead)z.dead=true;
+    for(const z of G.zombies)if(!z.tw&&!z.net&&!z.dead)z.dead=true;
     {const h=S.hot,sh=snap.hot;sh.length=h.length;for(let i=0;i<h.length;i++)sh[i]=h[i];snap.sel=S.sel;snap.sword=S.disarmed&&S.drop?S.drop.sword:S.sword;snap.ok=true;}
     const F=R.F;F.t+=dt;
+    netTick(dt);
     if(F.done)return;
     MOD.regen=0;                               // während der Aufgabe heilt nur Essen (und die Belohnung nach der Etage)
-    if(F.kind==='fight'){
+    if(hostHere()){if(F.kind==='seq'){if(F.lock>0)F.lock-=dt;for(let j=0;j<4;j++)if(F.flash[j]>0)F.flash[j]-=dt;}if(R.gw){R.gw.t-=dt;if(R.gw.t<-.6)guestStomp();}}
+    else if(F.kind==='fight'){
       if(countTw('twW')===0){F.breakT-=dt;if(F.breakT<=0){
         if(F.wave>=F.waves){complete();return;}
         F.wave++;spawnSome(WAVE_N(R.n),{twW:1},9,15);F.breakT=2;barSig='';
@@ -424,7 +507,7 @@ MVZ.mod('tower',function(G){
     }else if(F.kind==='plates'){
       let n=0;
       for(let j=0;j<F.pl.length;j++){const p=F.pl[j];
-        if(!p.on&&P.y<.5&&hyp(P.x-p.x,P.z-p.z)<PLATE_R){if(!n&&!F.pl.some(q=>q.on)){F.left=F.T;F.sec=F.T;}p.on=1;G.beep(523+j*110,.16,'square',.06);barSig='';}
+        if(!p.on&&bodies().some(b=>(b.y||0)<.5&&hyp(b.x-p.x,b.z-p.z)<PLATE_R)){if(!n&&!F.pl.some(q=>q.on)){F.left=F.T;F.sec=F.T;}p.on=1;G.beep(523+j*110,.16,'square',.06);barSig='';}
         n+=p.on;}
       if(n>=F.pl.length){G.toast('Alle Platten! Gut gemacht.');complete();return;}
       if(n>0){F.left-=dt;const sec=Math.ceil(F.left);if(sec!==F.sec){F.sec=sec;barSig='';if(sec>0&&sec<=3)G.beep(1100,.05,'square',.05);}
@@ -683,7 +766,7 @@ MVZ.mod('tower',function(G){
   });
   Object.defineProperties(api,{
     active:{get:on},run:{get:()=>R},floor:{get:()=>R?R.n:0},F:{get:()=>R?R.F:null},
-    best:{get:()=>peek().best||0},modal:{get:()=>modal},data:{get:()=>D()},
+    best:{get:()=>peek().best||0},modal:{get:()=>modal},data:{get:()=>D()},synced:{get:()=>!!(R&&R.synced)},
     gateIt:{get:()=>IT_GATE},exitIt:{get:()=>IT_EXIT},upIt:{get:()=>IT_UP},doorIts:{get:()=>IT_DOOR},swIts:{get:()=>IT_SW}
   });
   G.shared.tower=api;

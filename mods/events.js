@@ -60,6 +60,10 @@ function ringSpot(cx,cz,r0,r1,test){
 }
 
 /* ================= Events ================= */
+/* 13.12. Mehrspieler (mods/mp.js): Events startet der Gastgeber, bei allen gleichzeitig. Jeder spielt es auf seinem Gerät zu Ende und bekommt die eigene Belohnung. */
+const mpGate=(n,a,o)=>{try{const m=G.shared.mp;return !!(m&&m.gate&&m.gate(n,a,o));}catch(e){return false;}};
+const mpGuest=()=>{try{const m=G.shared.mp;return !!(m&&m.isGuest&&m.isGuest());}catch(e){return false;}};
+(G.mpEvents=G.mpEvents||{})['events:start']={fn:d=>{if(EV[d.a[0]])startEvent(d.a[0]);}};
 function startEvent(id){
   const dd=D(),auto=!EV[id],pick=l=>l[Math.floor(Math.random()*l.length)];
   if(auto)id=pick(IDS.filter(k=>k!==dd.last));                 // zufällig, aber nicht zweimal dasselbe hintereinander
@@ -70,6 +74,7 @@ function startEvent(id){
     else if(auto)id=pick(IDS.filter(k=>k!=='wanderer'&&k!==dd.last));       // kein Platz für den Wanderer: anderes Event
     else return false;
   }
+  if(mpGate('events:start',[id]))return true;   // 13.12.: der Gastgeber startet das Event bei allen
   if(ev)endEvent(false,'');
   const e=EV[id];ev={id,t:e.dur,dur:e.dur,w,spawnT:0,n:0};dd.last=id;sig='';
   G.banner('Event!');
@@ -428,7 +433,7 @@ HOOK.update.push(dt=>{
   const dd=D();
   if(dd.saved>0)G.addCoins(W_RATE*dd.saved*dt);
   dd.next-=dt;
-  if(dd.next<=0){if(ev||G.W.castle)dd.next=20;else{dd.next=EVERY;startEvent();}}
+  if(dd.next<=0){if(ev||G.W.castle)dd.next=20;else if(mpGuest())dd.next=EVERY;else{dd.next=EVERY;startEvent();}}   // Gäste: das Event kommt vom Gastgeber
   if(ev)eventUpdate(dt);
   screamerUpdate(dt);
 });

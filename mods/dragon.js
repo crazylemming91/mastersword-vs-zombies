@@ -57,6 +57,27 @@ MVZ.mod('dragon',function(G){
   const arrowN=()=>G.arrowCount?G.arrowCount():(G.S.arrows||[]).reduce((a,b)=>a+b,0);
   const need=()=>{let n=0;for(const s of G.spawners)if(s.once&&s.type&&s.type.k==='Z')n++;return n||3;};
   const ready=()=>armed&&G.S.world===WORLD&&zb>=need();
+  /* 13.12. Mehrspieler (Fehlerbericht des Vaters: „In Welt 6 tötet einer 2 Bosse, der andere 1 Boss. Dann spawnt der Drache nicht.“)
+     Der Gastgeber zählt jeden Zombieboss in Welt 6, egal wer ihn besiegt hat, und nur er lässt den Drachen erscheinen und rechnet ihn.
+     Die Gäste sehen eine Puppe (Kanal 'drg': Stand 10-mal pro Sekunde), ihre Pfeile treffen über den Gastgeber, Feuerbälle und Feuerspuren
+     kommen bei ihnen an und treffen sie selbst. Beim Sieg bekommt jeder Spieler in Welt 6 Belohnung, Zähler, Goldenes Ei und Erfolg selbst.
+     Der Drache nimmt sich alle 15 s (Vorschlag) einen anderen Spieler vor. */
+  const CH='drg',FOCUS_T=15;
+  const mpo=()=>G.shared.mp;
+  const mpGuest=()=>{try{const m=mpo();return !!(m&&m.guestHere&&m.guestHere());}catch(e){return false;}};
+  const mpLead=()=>{try{const m=mpo();return !!(m&&m.hostLead&&m.hostLead());}catch(e){return false;}};
+  const mpOthers=()=>{try{const m=mpo();return !!(m&&m.othersAlive&&m.othersAlive());}catch(e){return false;}};
+  function dsend(d,latest){try{const m=mpo();if(m&&m.role&&m.send)m.send(CH,d,latest?{latest:true}:undefined);}catch(e){}}
+  let focus=null,focusT=0;                             // null = ich selbst, sonst ein Mitspieler aus G.NET.remotes
+  const TX=()=>focus?focus.x:P.x,TZ=()=>focus?focus.z:P.z;
+  function pickFocus(dt){
+    let rem=[];try{rem=(G.NET&&G.NET.remotes||[]).filter(r=>r&&r.alive);}catch(e){}
+    if(!rem.length){focus=null;return;}
+    if(focus&&rem.indexOf(focus)<0){focus=null;focusT=0;}
+    focusT-=dt;if(focusT>0)return;focusT=FOCUS_T;
+    const all=[null].concat(rem),out=all.filter(q=>q?!G.inLager(q.x,q.z):G.S.hp>0&&!G.inLager(P.x,P.z)),c=out.length?out:all;
+    focus=c[Math.floor(Math.random()*c.length)];
+  }
 
   /* ================= Farben ================= */
   const BASE={skin:[.33,.58,.22],dark:[.2,.4,.16],light:[.46,.7,.3],belly:[.66,.7,.4],throat:[.66,.7,.4],rot:[.13,.08,.1],
@@ -174,8 +195,8 @@ MVZ.mod('dragon',function(G){
     dr={x:FLY.from[0],y:FLY.from[1],z:FLY.from[2],yaw:0,pitch:0,roll:0,vyaw:0,v:FLY.inSpeed,vy:0,hp,max:hp,mode:'enter',age:0,t:0,
       flap:0,rate:6.3,wAmp:.5,wBase:.1,jaw:0,glow:0,tuck:0,charge:0,lookY:0,lookP:0,flash:0,scale:1,
       cx:inL?campX():P.x,cz:inL?FLY.camp[1]:P.z,orb:0,seed:Math.random()*6.283,dir:Math.random()<.5?-1:1,
-      th:null,sw:null,tries:0,hold:false,off:false,dvx:0,dvz:0,spin:0,breath:0,brT:0,flapS:0,puffT:0};
-    phase=1;armed=false;appearT=-1;
+      th:null,sw:null,tries:0,hold:false,off:false,dvx:0,dvz:0,spin:0,breath:0,brT:0,flapS:0,puffT:0,id:Math.floor(Math.random()*1e9)};
+    phase=1;armed=false;appearT=-1;focus=null;focusT=FOCUS_T;
     fireT=G.rnd(BALL.every[0],BALL.every[1]);swoopT=G.rnd(SWOOP.first[0],SWOOP.first[1]);
     hintT=G.time+HINT.first;toolT=HINT.first;
     G.banner('Mini-Boss!');G.toast(TXT.come);
@@ -215,8 +236,8 @@ MVZ.mod('dragon',function(G){
       roll=-d.vyaw*.5;pitch=-d.vy/Math.max(4,d.v)*.9;
     }else if(d.mode==='circle'){
       /* weite Kreise um den Spieler. Steht er im Lager, kreist der Drache draußen. */
-      const inL=G.inLager(P.x,P.z),k=Math.min(1,dt*2.5);
-      d.cx+=((inL?campX():P.x)-d.cx)*k;d.cz+=((inL?FLY.camp[1]:P.z)-d.cz)*k;d.orb+=dt;
+      const inL=G.inLager(TX(),TZ()),k=Math.min(1,dt*2.5);
+      d.cx+=((inL?campX():TX())-d.cx)*k;d.cz+=((inL?FLY.camp[1]:TZ())-d.cz)*k;d.orb+=dt;
       /* der Drache schneidet die Kurve etwas, deshalb liegt das Ziel ein Stück weiter außen */
       const rm=(FLY.r[0]+FLY.r[1])/2+FLY.wide[0],ra=(FLY.r[1]-FLY.r[0])/2+FLY.wide[1],R=inL?FLY.camp[2]:rm+ra*Math.sin(d.orb*.21+d.seed);
       const H=Math.max(0,G.groundAt(d.cx,d.cz))+(FLY.h[0]+FLY.h[1])/2+(FLY.h[1]-FLY.h[0])/2*.9*Math.sin(d.orb*.33+d.seed*2);
@@ -246,7 +267,7 @@ MVZ.mod('dragon',function(G){
       turnTo(d,s.yaw,5,dt);
       const fire=s.s>-SWOOP.half-2.5&&s.s<SWOOP.half+1;
       while(s.next<s.spots.length&&s.s>=s.spots[s.next].s-1.5){const q=s.spots[s.next++];
-        if(q.ok&&addFire(q.x,q.z,SWOOP.r,SWOOP.life,3)){const v=vol(q.x,q.z);G.noise(.25,.16*v,1400);}}
+        if(q.ok&&addFire(q.x,q.z,SWOOP.r,SWOOP.life,3)){const v=vol(q.x,q.z);G.noise(.25,.16*v,1400);if(mpLead())dsend({a:'fi',x:+q.x.toFixed(2),z:+q.z.toFixed(2)});}}
       if(fire){                                          // Feueratem: viele kleine Flammen vom Maul schräg nach vorn zum Boden
         const m=PS.mouth;d.brT+=dt*SWOOP.sparks;
         while(d.brT>=1){d.brT-=1;const q=Math.random();
@@ -303,6 +324,7 @@ MVZ.mod('dragon',function(G){
     const m=PS.mouth,dist=Math.hypot(tx-m[0],tz-m[2],m[1]);
     const f={x0:m[0],y0:m[1],z0:m[2],x:tx,z:tz,gy:floorY(tx,tz),t:0,T:G.clamp(dist/BALL.speed,BALL.fly[0],BALL.fly[1]),pT:0};
     balls.push(f);
+    if(!dr.net&&mpLead())dsend({a:'bl',x:+tx.toFixed(2),z:+tz.toFixed(2)});
     const v=vol(m[0],m[2]);G.beep(430,.4,'sawtooth',.07*v,-310);G.noise(.35,.2*v,1000);
     G.beep(900,f.T,'sine',.03,-640);                    // Pfeifen, das tiefer wird, bis der Feuerball einschlägt
     return f;
@@ -318,8 +340,8 @@ MVZ.mod('dragon',function(G){
   /* ================= Tiefflug ================= */
   const walk=(x,z)=>x>1&&z>1&&x<G.WX-1&&z<G.WZ-1&&G.tileAt(x,z)==='G';
   function startSwoop(force){
-    const d=dr;if(!alive()||d.mode!=='circle'||d.hold)return false;
-    const cx=P.x,cz=P.z;let dx=cx-d.x,dz=cz-d.z;const l=Math.hypot(dx,dz);
+    const d=dr;if(!alive()||d.mode!=='circle'||d.hold||d.net)return false;
+    const cx=TX(),cz=TZ();let dx=cx-d.x,dz=cz-d.z;const l=Math.hypot(dx,dz);
     if(l<.5){dx=Math.sin(d.yaw);dz=Math.cos(d.yaw);}else{dx/=l;dz/=l;}
     /* fair bleiben: Neben der Linie muss Platz zum Weglaufen sein. Sonst wartet er, bis er besser steht. */
     if(!force&&d.tries<SWOOP.tries&&!walk(cx-dz*SWOOP.side,cz+dx*SWOOP.side)&&!walk(cx+dz*SWOOP.side,cz-dx*SWOOP.side)){d.tries++;return false;}
@@ -333,6 +355,7 @@ MVZ.mod('dragon',function(G){
     d.sw={cx,cz,dx,dz,yaw:Math.atan2(dx,dz),D0,past,s:-D0,v:0,ax:cx-dx*D0,az:cz-dz*D0,ox:0,oz:0,y0:d.y,next:0,spots,
       low:Math.max(0,G.groundAt(cx,cz))+G.rnd(SWOOP.h[0],SWOOP.h[1])};
     d.mode='warn';d.t=SWOOP.warn;d.charge=0;d.dvx=Math.sin(d.yaw)*d.v;d.dvz=Math.cos(d.yaw)*d.v;
+    if(mpLead()){const r=v=>Math.round(v*100)/100;dsend({a:'sw',yw:r(d.sw.yaw),dx:r(dx),dz:r(dz),sp:spots.map(q=>[r(q.s),r(q.x),r(q.z),r(q.gy),q.ok?1:0])});}
     const v=vol(d.x,d.z);G.beep(74,.45,'sawtooth',.1*v,60);setTimeout(()=>G.beep(96,.8,'sawtooth',.1*v,-40),300);
     for(let i=0;i<3;i++)setTimeout(()=>G.beep(620,.11,'square',.045),i*230);
     return true;
@@ -343,13 +366,13 @@ MVZ.mod('dragon',function(G){
     if(d.hold)return;
     if(phase===2&&swoopT>0)swoopT-=dt;                 // läuft auch im Tiefflug weiter: alle 12 bis 16 s von Beginn zu Beginn
     if(d.mode!=='circle')return;
-    const can=!calm&&G.state==='play'&&!G.inLager(P.x,P.z)&&P.protect<=0&&P.invis<=0;
+    const can=focus?!calm&&focus.alive&&!G.inLager(focus.x,focus.z):!calm&&G.state==='play'&&!G.inLager(P.x,P.z)&&P.protect<=0&&P.invis<=0;
     /* nach Lager oder Schutz bekommt der Spieler einen Moment Zeit */
     if(!can)d.off=true;
     else if(d.off){d.off=false;fireT=Math.max(fireT,GRACE.ball);if(phase===2)swoopT=Math.max(swoopT,GRACE.swoop);}
     if(d.charge>0){
       d.charge-=dt;
-      if(d.charge<=0){d.charge=0;if(can)launch(P.x,P.z);fireT=G.rnd(BALL.every[0],BALL.every[1])-BALL.charge;}
+      if(d.charge<=0){d.charge=0;if(can)launch(TX(),TZ());fireT=G.rnd(BALL.every[0],BALL.every[1])-BALL.charge;}
       return;
     }
     if(phase===2&&swoopT<=0&&can){
@@ -358,7 +381,7 @@ MVZ.mod('dragon',function(G){
     }
     fireT-=dt;
     if(fireT<=0){
-      if(can&&Math.hypot(P.x-d.x,P.z-d.z)<=BALL.range&&balls.length<BALL.max){d.charge=BALL.charge;const v=vol(d.x,d.z);G.beep(130,BALL.charge,'sawtooth',.06*v,260);}
+      if(can&&Math.hypot(TX()-d.x,TZ()-d.z)<=BALL.range&&balls.length<BALL.max){d.charge=BALL.charge;const v=vol(d.x,d.z);G.beep(130,BALL.charge,'sawtooth',.06*v,260);}
       else fireT=.5;
     }
   }
@@ -367,6 +390,8 @@ MVZ.mod('dragon',function(G){
   function hurt(dmg,kind,x,y,z){
     if(!alive())return 0;
     const d=dr,n=Math.max(1,Math.round(dmg*(kind===1?HIT.headMul:kind===2?HIT.wingMul:1)));
+    if(d.net){d.flash=.16;dsend({a:'hit',d:Math.round(dmg),k:kind});   // Gast: der Gastgeber zieht das Leben ab
+      G.floatText(x,y+.6,z,(kind===1?'Kopftreffer! ':kind===2?'Flügel: ':'')+'−'+G.fmt(n)+' ♥',kind===1?'hs':'dmg');G.puff(x,y,z,DUST2,4);return n;}
     d.hp-=n;d.flash=.16;
     G.floatText(x,y+.6,z,(kind===1?'Kopftreffer! ':kind===2?'Flügel: ':'')+'−'+G.fmt(n)+' ♥',kind===1?'hs':'dmg');
     G.puff(x,y,z,DUST2,4);
@@ -464,8 +489,26 @@ MVZ.mod('dragon',function(G){
     loot=refs;
     return refs.length;
   }
+  /* Gast: eigene Belohnung, wenn der Gastgeber den Sieg meldet (einmal je Drache) */
+  let wonId=-1;
+  function guestWin(id){
+    if(id===wonId)return;wonId=id;
+    if(dr&&dr.net&&alive()){const d=dr;d.mode='fall';d.hp=0;d.t=0;d.sw=null;d.breath=0;d.vy=Math.min(d.vy||0,1.5);d.dvx=Math.sin(d.yaw)*4;d.dvz=Math.cos(d.yaw)*4;d.spin=(Math.random()<.5?-1:1)*5;d.puffT=0;}
+    clearFight();armed=false;
+    const dd=data();dd.kills=(dd.kills||0)+1;
+    try{const c=G.shared.companions;if(c&&c.giveEgg){c.giveEgg(1,true);G.toast('Der Drache hinterlässt ein Goldenes Ei! Du findest es im Inventar unter Tiere.');}}catch(e){console.error('Mod-Fehler',e);}
+    try{dropLoot();}catch(e){console.error('Mod-Fehler',e);}
+    const lv=G.S.level,xp=Math.round(LOOT.xp*G.xpNeed());
+    G.floatText(P.x,P.y+2.3,P.z,'+'+G.fmt(xp)+' XP','xp');G.gainXp(xp);
+    G.banner('Besiegt!');G.toast(TXT.win);
+    later.push([0,()=>{G.banner('Besiegt!');if(G.S.level>lv)later.push([1.9,()=>G.banner('Level '+G.S.level+'!')]);}],[3.1,()=>G.toast(TXT.win2)]);
+    for(let i=0;i<4;i++)setTimeout(()=>G.beep([392,523,659,784][i],i===3?.5:.14,'square',.06),500+i*130);
+    bar();G.save();
+  }
   function win(){
     const d=dr;if(!alive())return;
+    if(d.net)return;
+    if(mpLead())dsend({a:'win',id:d.id||0});
     d.mode='fall';d.hp=0;d.t=0;d.sw=null;d.charge=0;d.breath=0;d.hold=false;
     d.dvx=Math.sin(d.yaw)*d.v*.6;d.dvz=Math.cos(d.yaw)*d.v*.6;d.vy=Math.min(d.vy,1.5);d.spin=(Math.random()<.5?-1:1)*G.rnd(4.5,6);d.puffT=0;
     clearFight();armed=false;
@@ -483,17 +526,79 @@ MVZ.mod('dragon',function(G){
     bar();G.save();
   }
 
+  /* ================= Mehrspieler (Kanal 'drg') ================= */
+  let netGot=false,netAge=0,helloT=0,syncT=0,syncAge=9,netT=null;
+  const r2=v=>Math.round(v*100)/100;
+  function snap(){
+    if(!dr||dr.net)return{a:'st',n:0,zb};
+    const d=dr;
+    return{a:'st',n:1,id:d.id||0,m:d.mode,x:r2(d.x),y:r2(d.y),z:r2(d.z),yw:r2(d.yaw),p:r2(d.pitch),rl:r2(d.roll),hp:Math.round(d.hp),mx:Math.round(d.max),ph:phase,
+      wb:r2(d.wBase),wa:r2(d.wAmp),rt:r2(d.rate),j:r2(d.jaw),gl:r2(d.glow),tk:r2(d.tuck),ly:r2(d.lookY),lp:r2(d.lookP),sc:r2(d.scale),br:d.breath?1:0,ss:d.sw?r2(d.sw.s):null,zb};
+  }
+  function pushState(force){const st=snap();if(!force&&!st.n&&syncAge<1.5)return;syncAge=0;dsend(st,true);}
+  function leadTick(dt){if(G.S.world!==WORLD||!mpLead())return;syncT+=dt;syncAge+=dt;if(syncT>=(dr&&!dr.net?.1:1.5)){syncT=0;pushState(true);}}
+  (G.mpIdle=G.mpIdle||[]).push(dt=>{try{leadTick(dt);}catch(e){console.error('Mod-Fehler',e);}});
+  function mkPuppet(m){return{net:true,id:m.id,x:m.x,y:m.y,z:m.z,yaw:m.yw,pitch:m.p,roll:m.rl,vyaw:0,v:FLY.speed,vy:0,hp:m.hp,max:m.mx,mode:m.m,age:0,t:0,
+    flap:0,rate:m.rt,wAmp:m.wa,wBase:m.wb,jaw:m.j,glow:m.gl,tuck:m.tk,charge:0,lookY:m.ly,lookP:m.lp,flash:0,scale:m.sc,cx:m.x,cz:m.z,orb:0,seed:0,dir:1,
+    th:null,sw:null,tries:0,hold:false,off:false,dvx:0,dvz:0,spin:0,breath:m.br,brT:0,flapS:0,puffT:0};}
+  /* Gast: Puppe weich zum Stand des Gastgebers führen */
+  function puppet(d,dt){
+    const m=netT;if(d.flash>0)d.flash-=dt;
+    if(d.mode==='fall'||d.mode==='dust'){move(d,dt);return;}   // Absturz rechnet der Gast selbst (sieht gleich aus)
+    if(!m)return;
+    const k=Math.min(1,dt*10),ka=a=>wrap(a);
+    d.x+=(m.x-d.x)*k;d.y+=(m.y-d.y)*k;d.z+=(m.z-d.z)*k;
+    d.vyaw=ka(m.yw-d.yaw)/Math.max(dt,.001)*.1;d.yaw=wrap(d.yaw+ka(m.yw-d.yaw)*k);d.pitch+=(m.p-d.pitch)*k;d.roll+=(m.rl-d.roll)*k;
+    d.wBase+=(m.wb-d.wBase)*k;d.wAmp+=(m.wa-d.wAmp)*k;d.rate+=(m.rt-d.rate)*k;d.jaw+=(m.j-d.jaw)*k;d.glow+=(m.gl-d.glow)*k;d.tuck+=(m.tk-d.tuck)*k;
+    d.lookY+=(m.ly-d.lookY)*k;d.lookP+=(m.lp-d.lookP)*k;d.scale+=(m.sc-d.scale)*k;d.flap+=dt*d.rate;
+    d.breath=m.br;if(d.sw&&m.ss!=null)d.sw.s=m.ss;
+    if(d.breath>0&&d.sw){const q=PS.mouth,s=d.sw;d.brT+=dt*SWOOP.sparks*.6;
+      while(d.brT>=1){d.brT-=1;const u=Math.random();G.parts.push({x:q[0],y:q[1],z:q[2],vx:s.dx*14+G.rnd(-1.3,1.3),vy:-G.rnd(6.5,10.5),vz:s.dz*14+G.rnd(-1.3,1.3),life:G.rnd(.28,.42),c:u<.3?L.fl3:u<.7?L.fl2:L.fl1,s:G.rnd(.1,.2)});}}
+  }
+  G.mpChans=G.mpChans||{};
+  G.mpChans[CH]=(d,from)=>{try{netGot2(d,from|0);}catch(e){console.error('Mod-Fehler',e);}};
+  function netGot2(d,from){
+    if(!d||G.S.world!==WORLD)return;
+    const m=mpo();if(!m)return;
+    if(m.role==='host'){
+      if(d.a==='hello')pushState(true);
+      else if(d.a==='hit'&&dr&&!dr.net&&alive()){const k=d.k===1||d.k===2?d.k:0;hurt(Math.max(0,Math.min(+d.d||0,1e12)),k,dr.x,dr.y,dr.z);}
+      return;}
+    if(!mpGuest())return;
+    if(d.a==='st'){netGot=true;netAge=0;
+      if(!d.n){if(dr&&dr.net&&dr.mode!=='fall'&&dr.mode!=='dust')gone();netT=null;return;}
+      netT=d;
+      if(!dr||!dr.net||dr.id!==d.id){if(d.m==='fall'||d.m==='dust'){return;}
+        clearFight();dr=mkPuppet(d);phase=d.ph>=2?2:1;armed=false;pose(dr);
+        if(d.hp>=d.mx*.95){G.banner('Mini-Boss!');G.toast(TXT.come);}bar();return;}
+      if(dr.mode!=='fall'&&dr.mode!=='dust'){dr.hp=d.hp;dr.max=d.mx;
+        if(d.m!==dr.mode){if(d.m==='circle'||d.m==='enter')dr.sw=null;dr.mode=d.m==='fall'||d.m==='dust'?dr.mode:d.m;}
+        if(phase===1&&d.ph>=2)phase2();bar();}
+    }
+    else if(d.a==='bl'){if(dr&&dr.net&&alive()){pose(dr);launch(+d.x,+d.z);}}
+    else if(d.a==='fi'){addFire(+d.x,+d.z,SWOOP.r,SWOOP.life,3);}
+    else if(d.a==='sw'){if(dr&&dr.net&&Array.isArray(d.sp)){dr.sw={yaw:+d.yw,dx:+d.dx,dz:+d.dz,s:-99,spots:d.sp.map(q=>({s:q[0],x:q[1],z:q[2],gy:q[3],ok:!!q[4]}))};
+      const v=vol(dr.x,dr.z);G.beep(74,.45,'sawtooth',.1*v,60);for(let i=0;i<3;i++)setTimeout(()=>G.beep(620,.11,'square',.045),i*230);}}
+    else if(d.a==='win'){guestWin(d.id|0);}
+  }
+
   /* ================= Ablauf ================= */
   HOOK.update.push(dt=>{
+    leadTick(dt);
     const pd=prevDt;prevDt=dt;
     for(let i=0;i<later.length;i++){const l=later[i];l[0]-=dt;if(l[0]<=0){later.splice(i--,1);l[1]();}}
     /* Auftritt: Welt 6, alle drei Zombiebosse in diesem Map-Durchgang besiegt */
-    if(!dr){
+    const guest=mpGuest();
+    if(dr&&dr.net&&!guest)gone();                      // Gastgeber weg: die Puppe verschwindet
+    if(!dr&&!guest){
       if(appearT>=0){appearT-=dt;if(appearT<=0){appearT=-1;if(ready())appear();}}
       else if(ready())appearT=APPEAR;
     }
+    if(guest){appearT=-1;helloT-=dt;netAge+=dt;if((!netGot||netAge>4)&&helloT<=0){helloT=2;dsend({a:'hello'});}}
     let wk=0;
-    if(dr){
+    if(dr&&dr.net){puppet(dr,dt);if(dr)pose(dr);if(alive()){arrows(dt,pd);if(dr.mode==='warn'||(dr.mode==='swoop'&&dr.sw&&dr.sw.s<2))wk=3;}}
+    else if(dr){
+      if(alive()&&mpLead())pickFocus(dt);else focus=null;
       move(dr,dt);
       if(dr){
         pose(dr);
@@ -532,7 +637,8 @@ MVZ.mod('dragon',function(G){
     if(loot.length){let n=0;for(let i=0;i<loot.length;i++)if(G.drops.indexOf(loot[i])>=0)loot[n++]=loot[i];loot.length=n;}
   });
 
-  HOOK.kill.push((z,reward)=>{if(reward&&z&&z.t&&z.t.k==='Z'&&G.S.world===WORLD)zb++;});
+  /* Gastgeber zählt jeden Zombieboss der Gruppe (auch vom Gast besiegt oder weit weg) */
+  HOOK.kill.push((z,reward)=>{if(z&&z.t&&z.t.k==='Z'&&G.S.world===WORLD&&!z.net&&(reward||mpLead()))zb++;});
 
   /* Schwert in seine Richtung, während er tief fliegt: Hinweis */
   HOOK.attack.push(()=>{
@@ -546,13 +652,14 @@ MVZ.mod('dragon',function(G){
   HOOK.death.push(()=>{
     clearFight();
     if(!alive())return;
+    if(dr.net||mpOthers())return;                    // Mehrspieler: die anderen kämpfen weiter
     const d=dr;d.hp=d.max;phase=1;d.charge=0;d.breath=0;
     if(d.mode==='warn'||d.mode==='swoop'){d.mode='circle';d.th=null;d.sw=null;}
     fireT=G.rnd(BALL.every[0],BALL.every[1]);swoopT=G.rnd(SWOOP.first[0],SWOOP.first[1]);
     G.toast(TXT.heal);
     bar();
   });
-  const fresh=()=>{armed=true;zb=0;appearT=-1;loot=[];later.length=0;gone();};
+  const fresh=()=>{armed=true;zb=0;appearT=-1;loot=[];later.length=0;gone();netGot=false;netAge=0;helloT=0;focus=null;};
   HOOK.world.push(fresh);
   HOOK.start.push(fresh);
   HOOK.reset.push(()=>{

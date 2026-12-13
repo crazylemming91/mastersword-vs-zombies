@@ -197,12 +197,14 @@ MVZ.mod('abyss',function(G){
   const airMax=()=>{const u=G.shared.underwater;let m=0;if(u&&u.air&&u.air.max)m=call(()=>+u.air.max()||0,0);return Math.max(AIR.min,m);};
   const finMul=()=>{const u=G.shared.underwater;if(!u||!u.data||!u.AIR)return 1;return call(()=>u.AIR.fin[clamp(u.data().fin|0,0,u.AIR.fin.length-1)]||1,1);};
   function enterAbyss(){if(!begin('abyss'))return false;R.depth=0;R.best=0;D().runs++;air=airMax();floor(1);return true;}
-  function floor(n){
-    R.depth=n;R.kills=0;R.need=0;R.guard=null;R.guardOn=false;R.open=false;R.stompT=rnd(...GUARD.every);
-    L=genLevel(n,(Math.random()*4294967296)>>>0);
+  function floor(n,seed,net){
+    R.depth=n;R.kills=0;R.need=0;R.guard=null;R.guardOn=false;R.guardDone=false;R.open=false;R.stompT=rnd(...GUARD.every);
+    const sd=seed===undefined?(Math.random()*4294967296)>>>0:seed>>>0;
+    L=genLevel(n,sd);L.seed=sd;R.rid=(Math.random()*1e9)|0;syncSig='';
     go(idxA,L.startP);
     tune();
-    for(const s of L.spawns)spawnZ(s.k,s.x,s.z,ZK[s.k].hits*(1+DEPTH.hp*(n-1)));
+    /* 13.12.: Gast mit Gastgeber im Abgrund: die Zombies kommen vom Gastgeber (eigene würde mp.js ohnehin entfernen) */
+    if(!net)for(const s of L.spawns)spawnZ(s.k,s.x,s.z,ZK[s.k].hits*(1+DEPTH.hp*(n-1)));
     R.total=L.spawns.length;R.need=Math.ceil(R.total*NEED);
     if(L.guard)R.need=R.total;   // Wächter-Ebene: der Strudel öffnet sich, wenn der Wächter besiegt ist
     G.banner('Ebene '+n);
@@ -211,13 +213,15 @@ MVZ.mod('abyss',function(G){
     if(n===1)later.push([5,()=>{if(R&&R.mode==='abyss')G.toast('Achte auf deine Luft! Blasenpflanzen geben neue Luft.');}]);
   }
   function abyssOpen(){if(!R||R.mode!=='abyss')return false;return L.guard?!!R.guardDone:R.kills>=R.need;}
-  function dive(){
+  function dive(net){
     if(!R||R.mode!=='abyss')return false;
-    if(!abyssOpen()){G.toast(L.guard?(R.guardOn?'Besiege zuerst den Wächter!':'Geh in den Raum mit dem Strudel. Dort wartet der Wächter.'):'Der Strudel ist noch zu. Besiege noch '+(R.need-R.kills)+' Zombie'+(R.need-R.kills>1?'s':'')+'.');G.SND.no&&G.SND.no();return false;}
+    if(!abyssOpen()){if(net)return false;G.toast(L.guard?(R.guardOn?'Besiege zuerst den Wächter!':'Geh in den Raum mit dem Strudel. Dort wartet der Wächter.'):'Der Strudel ist noch zu. Besiege noch '+(R.need-R.kills)+' Zombie'+(R.need-R.kills>1?'s':'')+'.');G.SND.no&&G.SND.no();return false;}
+    /* 13.12.: Gast fragt den Gastgeber, dann tauchen alle zusammen ab (Vorschlag, wie die Treppe im Turm) */
+    if(hostHereA()&&!net){asend({a:'act',k:'dive',n:R.depth});G.toast('Alle tauchen zusammen ab.');return true;}
     const n=R.depth,d=D();floorReward(n);R.best=n;
     if(n>d.best)d.best=n;
     air=Math.min(airMax(),air+AIR.next);
-    floor(n+1);return true;
+    floor(n+1);if(leadHereA()){G.toast('Alle tauchen mit dir ab.');pushA(true);}return true;
   }
   function floorReward(n){
     const d=D(),dk=dayKey();if(d.dayKey!==dk){d.dayKey=dk;d.dayFloors=0;}d.dayFloors++;d.floors++;
@@ -406,7 +410,7 @@ MVZ.mod('abyss',function(G){
     for(const z of G.zombies){if(!z.dashTo||!alive(z))continue;const q=z.dashTo,k=Math.min(1,dt/Math.max(.01,q.t));z.x+=(q.x-z.x)*k;z.z+=(q.z-z.z)*k;q.t-=dt;G.collide(z,.6,true);
       if(hyp(P.x-z.x,P.z-z.z)<1.6+(z.t.size||1)*.3&&!z.dashHit){z.dashHit=true;hurtP(.18,z.x,z.z,'Sturm!');}if(q.t<=0){z.dashTo=null;z.dashHit=false;}}
     for(const z of G.zombies){if(z.abHold>0){z.abHold-=dt;z.frozen=Math.max(z.frozen,.05);}}
-    if(R.mode==='abyss')tickAbyss(dt);else if(R.mode==='echo')tickEcho(dt);else if(R.mode==='week')tickWeek(dt);else if(R.mode==='raid')tickRaid(dt);
+    if(R.mode==='abyss'){netTickA(dt);tickAbyss(dt);}else if(R.mode==='echo')tickEcho(dt);else if(R.mode==='week')tickWeek(dt);else if(R.mode==='raid')tickRaid(dt);
   });
   let forced=false;
   function weatherCtl(){const w=G.shared.weather;if(!w)return;try{if(w.kind!=='sonnig')w.set('sonnig',true);if(w.left<120)w.left=600;forced=true;}catch(e){}}
@@ -430,9 +434,61 @@ MVZ.mod('abyss',function(G){
     else{R.noAir=0;if(air<airMax()*AIR.warn){R.beep=(R.beep||0)-dt;if(R.beep<=0){R.beep=2.2;G.beep(520,.1,'sine',.04,-200);}}}
     for(const p of L.plants){if(p.cd>0){p.cd-=dt;continue;}if(hyp(P.x-p.x,P.z-p.z)<1.5){p.cd=AIR.plantCd;air=Math.min(airMax(),air+AIR.plant);G.floatText(P.x,P.y+2,P.z,'+'+AIR.plant+' s Luft','gain');G.beep(700,.12,'sine',.04,500);G.puff(p.x,1,p.z,[.8,.95,1],12);}}
     /* Wächter */
-    if(L.guard&&!R.guardOn&&!R.guardDone){const b=L.exitBox;if(P.x>b.x0&&P.x<b.x1&&P.z>b.z0&&P.z<b.z1)guardSpawn();}
+    if(hostHereA()){if(R.guardOn&&!alive(R.guard))R.guard=G.zombies.find(z=>z.net&&z.t&&z.t.k==='AZW'&&!z.dead&&!(z.dying>0))||null;}
+    else if(L.guard&&!R.guardOn&&!R.guardDone){const b=L.exitBox;if(bodiesA().some(q=>q.x>b.x0&&q.x<b.x1&&q.z>b.z0&&q.z<b.z1))guardSpawn();}
     if(R.guardOn&&alive(R.guard)){const z=R.guard;R.stompT-=dt;if(R.stompT<=0&&hyp(P.x-z.x,P.z-z.z)<14){R.stompT=rnd(...GUARD.every);trick(z,'stomp');z.abHold=GUARD.warn;}}
   }
+  /* ================= 13.12.: Mehrspieler im Abgrund (Kanal 'aby') =================
+     Vorher hatte jedes Gerät seine eigene, zufällige Ebene. Die eigenen Zombies des Gasts entfernt mp.js, die des
+     Gastgebers zählten beim Gast nicht: der Strudel ging beim Gast nie auf. Jetzt: der Gastgeber schickt Ebene, Bauplan
+     (seed), Kills und Wächter. Der Gast baut dieselbe Ebene, sein Strudel folgt dem Gastgeber, Abtauchen bringt alle mit.
+     Belohnungen (Ebene, Wächter) gibt sich jedes Gerät selbst. Gastgeber weg: der Strudel geht für den Gast auf. */
+  const ACH='aby';
+  const roleA=()=>{try{const m=G.shared.mp;return m&&m.role||null;}catch(e){return null;}};
+  const hostHereA=()=>!!(G.NET&&G.NET.guest)&&G.S.world===idxA;
+  const leadHereA=()=>roleA()==='host'&&G.S.world===idxA&&!!(G.NET&&G.NET.remotes&&G.NET.remotes.length);
+  function asend(d,latest){try{const m=G.shared.mp;if(m&&m.role&&m.send)m.send(ACH,d,latest?{latest:true}:undefined);}catch(e){}}
+  const bodiesA=()=>{const o=[{x:P.x,z:P.z}];try{if(roleA()==='host'&&G.NET&&G.NET.remotes)for(const r of G.NET.remotes)if(r&&r.alive!==false)o.push({x:r.x,z:r.z});}catch(e){}return o;};
+  let syncSig='',syncAgeA=0,syncTA=0,helloA=0,netA=null;   // netA: was der Gast zuletzt vom Gastgeber übernommen hat
+  function snapA(){return{a:'st',d:R.depth,sd:L.seed>>>0,rid:R.rid,k:R.kills,n:R.need,go:R.guardOn?1:0,gd:R.guardDone?1:0};}
+  function pushA(force){
+    if(!R||R.mode!=='abyss'||!L||!leadHereA())return;const st=snapA(),sig=JSON.stringify(st);
+    if(!force&&sig===syncSig&&syncAgeA<1.5)return;syncSig=sig;syncAgeA=0;asend(st,!force);
+  }
+  G.mpChans=G.mpChans||{};
+  G.mpChans[ACH]=(d,from)=>{try{agot(d,from|0);}catch(e){err(e);}};
+  function agot(d,from){
+    if(!d||!R||R.mode!=='abyss'||G.S.world!==idxA)return;
+    if(roleA()==='host'){
+      if(d.a==='hello'){pushA(true);return;}
+      if(d.a==='act'&&d.k==='dive'&&(d.n|0)===R.depth){if(!dive(true))pushA(true);}
+      return;}
+    if(d.a==='st'&&hostHereA())applyA(d);
+  }
+  function applyA(d){
+    const n=Math.max(1,d.d|0),sd=d.sd>>>0;
+    if(!netA||netA.rid!==d.rid||R.depth!==n||!L||L.seed!==sd){
+      /* eine Ebene tiefer, die ich mit dem Gastgeber zusammen hatte: auch für mich geschafft */
+      if(netA&&n===netA.d+1&&R.depth===netA.d){const dd=D();floorReward(netA.d);R.best=netA.d;if(netA.d>dd.best)dd.best=netA.d;air=Math.min(airMax(),air+AIR.next);}
+      for(const z of G.zombies)if(z.ab&&!z.net)z.dead=true;
+      floor(n,sd,true);R.synced=true;}
+    const was=netA;netA={rid:d.rid,d:n};R.synced=true;R.syncT=0;
+    R.need=d.n|0;const k=d.k|0;if(k>=R.need&&R.kills<R.need&&!L.guard&&was){G.banner('Der Strudel ist offen!');G.beep(660,.25,'sine',.05,300);}
+    R.kills=k;R.total=L.spawns.length;
+    if(d.go&&!R.guardOn&&!R.guardDone){R.guardOn=true;const nm=GUARD_NAMES[(n/5-1)%GUARD_NAMES.length|0];G.banner(nm+'!');G.toast('Der '+nm+' bewacht den Strudel. Pass auf seinen roten Stampfkreis auf!');}
+    if(d.gd&&!R.guardDone){if(was&&was.rid===d.rid)guardReward();else{R.guardDone=true;R.guardOn=false;}}   // später gekommen: Strudel offen, aber keine Wächter-Belohnung
+  }
+  function netTickA(dt){
+    if(!R||R.mode!=='abyss')return;
+    if(hostHereA()){helloA-=dt;R.syncT=(R.syncT||0)+dt;if((!R.synced||R.syncT>4)&&helloA<=0){helloA=2;asend({a:'hello'});}return;}
+    if(R.synced){R.synced=false;netA=null;
+      /* Gastgeber weg: niemand bleibt eingesperrt, der Strudel geht für mich auf */
+      if(!abyssOpen()){R.kills=Math.max(R.kills,R.need);if(L.guard&&!R.guardDone){R.guardOn=false;R.guardDone=true;}}
+      G.toast('Der Gastgeber ist nicht mehr im Abgrund. Der Strudel ist für dich offen.');}
+    if(leadHereA()){syncTA+=dt;syncAgeA+=dt;if(syncTA>=.2){syncTA=0;pushA(false);}}
+  }
+  /* 13.12.: auch wenn beim Gastgeber ein Fenster offen ist (HOOK.update ruht), geht der Stand weiter an die Gäste (mods/mp.js ruft G.mpIdle) */
+  (G.mpIdle=G.mpIdle||[]).push(dt=>{try{if(R&&R.mode==='abyss'&&leadHereA()){syncTA+=dt;syncAgeA+=dt;if(syncTA>=.2){syncTA=0;pushA(false);}}}catch(e){console.error('Mod-Fehler',e);}});
   /* ---------- Echo ---------- */
   function tickEcho(dt){
     const e=ECHOS[R.echo];
@@ -470,6 +526,7 @@ MVZ.mod('abyss',function(G){
     if(G.S.hp<R.lastHp-.5)R.streak=0;R.lastHp=G.S.hp;
     if(R.left<=0){R.left=0;weekEnd(false);return;}
     const cap=id==='swarm'?24:id==='giant'?4:WEEK_CAP;let n=0;for(const z of G.zombies)if(z.ab&&!(z.dying>0))n++;
+    if(G.NET&&G.NET.guest)return;   // 13.12.: Gast mit Gastgeber in der Halle: die Zombies kommen vom Gastgeber
     R.spawnT-=dt;if(R.spawnT<=0&&n<cap){R.spawnT=id==='giant'?4:id==='swarm'?.8:1.6;const k=Math.min(cap-n,id==='swarm'?3:id==='giant'?1:2);
       for(let i=0;i<k;i++){let x=0,zz=0;for(let tr=0;tr<12;tr++){const a=Math.random()*TAU,rr=rnd(9,15);x=P.x+Math.cos(a)*rr;zz=P.z+Math.sin(a)*rr;if(x>HALL.x0+1&&x<HALL.x1-1&&zz>HALL.z0+1&&zz<HALL.z1-1&&!hallPillars().some(p=>hyp(p[0]-x,p[1]-zz)<2))break;}
         x=clamp(x,HALL.x0+1,HALL.x1-1);zz=clamp(zz,HALL.z0+1,HALL.z1-1);
@@ -540,15 +597,23 @@ MVZ.mod('abyss',function(G){
     if(R.mode==='raid'&&z===R.boss&&R.stun>0&&!burn){const extra=Math.round(d*(RAID.stunMul-1));z.hp-=extra;}
     if(R.mode==='week'&&RULES[R.rule].id==='bow'&&byPlayer&&!z.byBow&&!burn){z.hp+=d;if(G.time>(R.blockT||0)){R.blockT=G.time+.6;G.floatText(z.x,z.y+2.6,z.z,'Nur Bogen!','hs');}}
   });
+  function guardReward(){
+    if(!R||R.guardDone)return;R.guardDone=true;R.guardOn=false;D().guards++;const n=R.depth,c=Math.round(COINU()*COIN.guard*(1+COIN.depth*(n-1))),xp=Math.round(GUARD.xp*G.xpNeed()),pe=pearlsOk()?PEARL.guard:0;
+    G.addCoins(c);G.gainXp(xp);if(pe)G.mat('perle',pe);G.banner('Wächter besiegt!');
+    later.push([.5,()=>G.toast('Wächter besiegt: +'+fmt(xp)+' EP, +'+fmt(c)+' Münzen'+(pe?', +'+pe+' Perlen':'')+'. Der Strudel ist offen!')]);
+  }
   HOOK.kill.push((z,reward,head)=>{
     if(!z||!z.t)return;
     if(z.t.k==='AZR'){if(R&&R.mode==='raid'&&reward)raidWin(z);return;}
+    /* 13.12.: Gast: Zombies vom Gastgeber (z.net) haben keine Abgrund-Merkmale. Echo und Herausforderung zählen trotzdem. */
+    if(z.net&&R&&z.t.abyss){
+      if(R.mode==='echo'&&z.t.k==='AZE'){echoWin(z);return;}
+      if(R.mode==='week'&&reward&&z.t.k!=='AZC'&&z.t.k!=='AZS'&&!R.over){R.kills++;R.streak++;R.bestStreak=Math.max(R.bestStreak,R.streak);if(R.kills>=R.n)weekEnd(true);}
+      return;}
     if(!z.ab||!R)return;
     if(z.abEcho){if(reward)echoWin(z);return;}
-    if(z.abGuard){R.guardDone=true;D().guards++;const n=R.depth,c=Math.round(COINU()*COIN.guard*(1+COIN.depth*(n-1))),xp=Math.round(GUARD.xp*G.xpNeed()),pe=pearlsOk()?PEARL.guard:0;
-      G.addCoins(c);G.gainXp(xp);if(pe)G.mat('perle',pe);G.banner('Wächter besiegt!');
-      later.push([.5,()=>G.toast('Wächter besiegt: +'+fmt(xp)+' EP, +'+fmt(c)+' Münzen'+(pe?', +'+pe+' Perlen':'')+'. Der Strudel ist offen!')]);
-      if(G.shared.forge&&Math.random()<.5)G.dropItem(z.x,z.z,{k:'stone',w:Math.random()<.5?'w':'a'});return;}
+    if(z.abGuard){guardReward();
+      if(G.shared.forge&&Math.random()<.5)G.dropItem(z.x,z.z,{k:'stone',w:Math.random()<.5?'w':'a'});pushA(true);return;}
     if(z.abBearer||z.abClone)return;
     if(!reward)return;
     R.kills++;
@@ -829,7 +894,8 @@ MVZ.mod('abyss',function(G){
   Object.defineProperties(api,{
     run:{get:()=>R},level:{get:()=>L},fx:{get:()=>FX},air:{get:()=>air},airMax:{get:airMax},active:{get:here},modal:{get:()=>modal},
     gate:{get:()=>gate},warn:{get:()=>warnTxt},items:{get:()=>({exit:IT_EXIT,leave:IT_LEAVE,clam:IT_CLAM,hall:IT_HALL,raid:IT_RAIDX,gate:IT_GATE})},
-    open:{get:abyssOpen}
+    open:{get:abyssOpen},synced:{get:()=>!!(R&&R.synced)}
   });
+  api.pushState=()=>pushA(true);
   G.shared.abyss=api;
 });

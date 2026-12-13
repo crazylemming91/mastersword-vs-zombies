@@ -171,8 +171,15 @@ MVZ.mod('lasso',function(G){
     if(G.state!=='play')return false;
     const d=D();d.vipT=Date.now();d.vipRuns=(d.vipRuns|0)+1;
     return enter({x:P.x,z:P.z});}
+  /* 13.12. Mehrspieler (mods/mp.js): Geht einer in die Ranch, kommen alle mit (jeder fängt seine eigene Herde, eigene Belohnung). */
+  const mpGate=(n,a,o)=>{try{const m=G.shared.mp;return !!(m&&m.gate&&m.gate(n,a,o));}catch(e){return false;}};
+  const mpWho=id=>{try{return G.shared.mp.nameOf(id);}catch(e){return'Ein Mitspieler';}};
+  (G.mpEvents=G.mpEvents||{})['lasso:enter']={fn:(x,i)=>{const at=x.a&&x.a[0];if(i.mine){enter(at||undefined);return;}
+    if(here()||i.late)return;const b=blockedNow();if(G.state!=='play'||!mainW(G.S.world)||(b&&b!=='Welt')){G.toast(mpWho(i.from)+' ist auf der Lasso-Ranch. Du kannst gerade nicht mit.');return;}
+    G.toast(mpWho(i.from)+' geht auf die Lasso-Ranch. Du kommst mit!');enter({x:+P.x.toFixed(2),z:+P.z.toFixed(2)});}};
   function enter(at){
     const why=at?(here()?'x':''):canEnter();if(why){if(why!=='x'){G.toast(why);G.SND.no&&G.SND.no();}return false;}
+    if(mpGate('lasso:enter',[at?{x:+at.x.toFixed(2),z:+at.z.toFixed(2)}:null]))return true;
     const S=G.S,d=D(),from=S.world;
     d.from=from;if(at){d.fx=at.x;d.fz=at.z;}else{d.fx=tor.x;d.fz=tor.z+2.2;d.tors++;}d.inside=true;d.runs++;if(S.maps)S.maps[idx]=true;
     clearTor();

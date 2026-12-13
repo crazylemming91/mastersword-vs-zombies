@@ -2198,7 +2198,7 @@ function frame(now){
 if(!gl){$('menuNote').textContent='Dein Browser unterstützt kein WebGL. Das Spiel kann hier leider nicht starten.';$('btnPlay').disabled=true;}
 else{glInit();loadWorld(0);menuInit();requestAnimationFrame(frame);}
 const G={TIMEK,ARROW_X,HOOK,MOD,P,M,Mesh,ZT,ZCOLS,ZFACES,WORLDS,WORLD_LV,FENCES,SKINS,FOODS,BOWS,SWORDS,AMATS,WORKERS,workerPos,SPR,PAL,LAGER_SPAWN,GATE,TILE,WX,WZ,keys,T_GRASS,T_SIDE,T_ERDE,T_STEIN,T_WASSER,T_LAVA,T_SPAWN,
-  get S(){return S;},get W(){return W;},get LX(){return LX;},get state(){return state;},get time(){return time;},get zombies(){return zombies;},get spawners(){return spawners;},get drops(){return drops;},get solids(){return solids;},get fenceBoxes(){return fenceBoxes;},get parts(){return parts;},get camMode(){return camMode;},get touch(){return touchMode;},get resetT(){return resetT;},
+  get S(){return S;},get W(){return W;},get LX(){return LX;},get state(){return state;},get time(){return time;},get zombies(){return zombies;},get spawners(){return spawners;},get drops(){return drops;},get solids(){return solids;},get fenceBoxes(){return fenceBoxes;},get parts(){return parts;},get camMode(){return camMode;},get touch(){return touchMode;},get resetT(){return resetT;},set resetT(v){if(v>0)resetT=v;},
   $,clamp,rnd,hash,hex,fmt,tr1,esc,tint,biped,santaHat,tileAt,groundAt,HIGH,losBlocked,inLager,onPath,LAGER_PATHS,LAGER_LAMPS,LAGER_KEEP,LAGER_OLD,LAGER_BIG,distBox,collide,
   toast,banner,floatText,puff,beep,noise,SND,addCoins,gainXp,xpNeed,maxHp,stamMax,strength,damage,bowDamage,armorHp,armorRed,luck,
   hurtZombie,killZombie,spawnFree,damagePlayer,dropCoins,dropItem,giveFood,slotCount,useStam,drain,

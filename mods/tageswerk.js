@@ -63,9 +63,14 @@ MVZ.mod('tageswerk',function(G){
   const done=q=>q.p>=q.n;
 
   /* ================= Zählen ================= */
+  /* 13.12. Mehrspieler (mods/mp.js): Alle haben am selben Tag dieselben Aufgaben. Was ein Mitspieler in derselben Welt schafft, zählt bei allen mit.
+     Die Belohnung holt sich jeder selbst im Inventar unter „Heute“. */
+  let fromMp=false;
+  (G.mpChans=G.mpChans||{}).tw=(x,from)=>{if(!x||x.day!==today()||!(x.n>0)||!BY[x.id])return;fromMp=true;try{count(x.id,Math.min(1e6,+x.n));}finally{fromMp=false;}};
   function count(id,n){
     if(!(n>0)||G.state==='menu')return;
     const d=roll();if(!active()||d.day!==today())return;
+    if(!fromMp)try{const m=G.shared.mp;if(m&&m.online&&m.online())m.send('tw',{id,n,day:d.day});}catch(e){}
     for(const q of d.qs){
       if(q.id!==id||done(q))continue;
       q.p=Math.min(q.n,q.p+n);

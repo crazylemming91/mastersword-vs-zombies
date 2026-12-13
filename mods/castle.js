@@ -63,7 +63,23 @@ MVZ.mod('castle',function(G){
 
   /* ================= Daten ================= */
   const DEF={stage:0,visited:false,wavesDone:false,wallDone:false,towersEver:false,won:false,wins:0,letter:false,crown:false,wear:true,met:false};
+  /* Mehrspieler (13.12., Fehlerbericht des Vaters): Ist der Gastgeber auch im Schloss, gilt SEIN Abschnitt (stage, Wellen, Türme) für alle.
+     Der Gast sieht dann den Stand des Gastgebers (NV), sein eigener Spielstand bleibt darunter und wächst mit (Belohnungen bekommt jeder selbst). */
+  let NV=null,VP=null,VR=null;
+  const CH='cst';
+  const mpo=()=>G.shared.mp;
+  const role=()=>{try{const m=mpo();return m&&m.role||null;}catch(e){return null;}};
+  const netOn=()=>here()&&!!(G.NET&&G.NET.guest);
+  const leadOn=()=>here()&&role()==='host'&&!!(G.NET&&G.NET.remotes&&G.NET.remotes.length);
+  function send(d,latest){try{const m=mpo();if(m&&m.role&&m.send)m.send(CH,d,latest?{latest:true}:undefined);}catch(e){}}
+  const bodies=()=>{const a=[P];try{for(const r of G.NET.remotes||[])if(r&&r.alive!==false)a.push(r);}catch(e){}return a;};
+  const anyBody=fn=>bodies().some(b=>fn(b));
   function data(){
+    const d=realData();if(!(NV&&netOn()))return d;
+    if(VR!==d){VR=d;VP=new Proxy(d,{get(t,k){return k in NV?NV[k]:t[k];},set(t,k,v){if(k in NV)NV[k]=v;else t[k]=v;return true;}});}
+    return VP;
+  }
+  function realData(){
     /* G.data legt bei jedem Aufruf ein neues Objekt an; darum nur beim ersten Mal, danach dasselbe Objekt weiterbenutzen */
     const S=G.S;let d=S.mods&&S.mods.castle;
     if(!d||typeof d!=='object')d=G.data('castle',DEF);
@@ -259,8 +275,13 @@ MVZ.mod('castle',function(G){
     if(!quiet){G.banner('Zum Burgtor!');}
     G.toast('Schlag das Burgtor kaputt! Es hält '+G.fmt(R.gateMax)+' Schaden aus.');G.save();
   }
-  function hitGate(dmg){
+  function hitGate(dmg,net){
     if(!R||!here()||data().stage!==0)return false;
+    if(netOn()&&!net){
+      if(!data().wavesDone||!R.wallOn){if(G.time>R.gateWarnT){R.gateWarnT=G.time+3;G.toast('Das Tor ist zu fest. Haltet erst die Wellen auf!');}G.beep(150,.1,'square',.04);return true;}
+      send({a:'gate',d:Math.round(dmg)});R.gateAnim=Math.max(R.gateAnim,.15);
+      G.floatText(42+rnd(-1,1),3+rnd(0,1.5),47.2,'−'+G.fmt(dmg),'dmg');G.puff(42+rnd(-1.5,1.5),rnd(.5,4),47,[.55,.38,.2],4);G.beep(120,.12,'square',.07,-40);kick(.12);
+      return true;}
     if(!data().wavesDone||!R.wallOn){if(G.time>R.gateWarnT){R.gateWarnT=G.time+3;G.toast('Das Tor ist zu fest. Halte erst die Wellen auf!');}G.beep(150,.1,'square',.04);return true;}
     R.gateHp-=dmg;R.gateAnim=Math.max(R.gateAnim,.15);
     G.floatText(42+rnd(-1,1),3+rnd(0,1.5),47.2,'−'+G.fmt(dmg),'dmg');G.puff(42+rnd(-1.5,1.5),rnd(.5,4),47,[.55,.38,.2],4);
@@ -274,7 +295,7 @@ MVZ.mod('castle',function(G){
     for(let i=0;i<30;i++)G.puff(rnd(40,44),rnd(.3,5),rnd(45,47.5),i%2?[.55,.38,.2]:[.4,.4,.42],2);
     G.noise(1,.45,300);G.beep(70,1,'sawtooth',.1,-20);kick(.7);fanfare(false);
     G.banner('Das Tor ist kaputt!');
-    reward(REW.wall,'Burgmauer gestürmt!');
+    reward(REW.wall,'Burgmauer gestürmt!');net('wall');
     later.push([3,()=>G.toast('Auf in den Burghof! Geh durch das Tor.')]);
     G.save();
   }
@@ -285,12 +306,12 @@ MVZ.mod('castle',function(G){
   }
   function finishHof(){
     setStage(2);R.hofOn=false;fanfare(false);
-    G.banner('Die vier Türme');reward(REW.hof,'Burghof befreit!');
+    G.banner('Die vier Türme');reward(REW.hof,'Burghof befreit!');net('hof');
     try{if(G.shared.scrolls&&mul()===1)G.dropItem(P.x,P.z,{k:'scroll',kind:'loot'});}catch(e){err(e);}
     later.push([3,()=>G.toast('Auf jedem Turm wartet ein Bruder des Königs als Wache. Besiege alle vier!')]);
   }
   function towersDone(){
-    const d=data();setStage(3);d.towersEver=true;
+    const d=data();setStage(3);d.towersEver=true;net('towers');
     if(doorSolid)doorSolid.dead=doorOpen();G.refresh();
     fanfare(false);
     if(doorOpen()){G.banner('Der Thronsaal');later.push([2.5,()=>G.toast('Das Saaltor ist offen. '+BOSS_NAME+' wartet im Thronsaal!')]);}
@@ -298,11 +319,81 @@ MVZ.mod('castle',function(G){
     G.save();
   }
   function replay(){
+    if(netOn()){G.toast('Nur der Gastgeber kann die Burg noch einmal stürmen.');G.SND.no&&G.SND.no();return;}
     const d=data();if(d.stage<4)return;
     d.stage=0;d.wavesDone=false;d.towers=[0,0,0,0];G.save();
     clearRun();if(gateSolid)gateSolid.dead=false;if(doorSolid)doorSolid.dead=false;try{const p=pal();if(p&&p.replay)p.replay();}catch(e){err(e);}setSpawners(false);G.refresh();
     G.banner('Noch einmal!');G.toast('Die Zombies sind zurück in der Burg. Stürm sie noch einmal! Die Belohnung ist diesmal halb so groß.');horn();
   }
+
+  /* ================= Mehrspieler: Stand teilen (Kanal 'cst') ================= */
+  let syncT=0,syncAge=0,syncSig='',helloT=0;
+  function snapshot(){
+    const d=realData(),w=R.wave;
+    return{s:d.stage,wd:d.wavesDone?1:0,tw:d.towers.slice(),gh:Math.round(R.gateHp),gm:Math.round(R.gateMax),wo:R.wallOn?1:0,ho:R.hofOn?1:0,
+      wv:w&&!w.done?[w.n,w.sizes.length,w.pause>0?1:0,waveAlive()+w.left]:null,k:R.king&&alive(R.king)?1:0};
+  }
+  function pushState(force){
+    if(!R||!here())return;const st=snapshot(),sig=JSON.stringify(st);
+    if(!force&&sig===syncSig&&syncAge<1.5)return;syncSig=sig;syncAge=0;st.a='st';send(st,!force);
+  }
+  function net(k,i){if(leadOn()){send({a:'rw',k,i:i|0});pushState(true);}}
+  G.mpChans=G.mpChans||{};
+  G.mpChans[CH]=(d,from)=>{try{got(d,from|0);}catch(e){err(e);}};
+  function got(d,from){
+    if(!d||!R||!here())return;
+    if(role()==='host'){
+      if(d.a==='hello')pushState(true);
+      else if(d.a==='gate'){hitGate(Math.max(0,Math.min(+d.d||0,1e12)),true);pushState(false);}
+      return;}
+    if(!netOn())return;
+    if(d.a==='st')applyNet(d);
+    else if(d.a==='rw')guestReward(d.k,d.i|0);
+  }
+  /* Gast: Abschnitt des Gastgebers übernehmen, Tor und Saaltor bei mir genauso offen oder zu */
+  function applyNet(d){
+    const first=!NV;
+    NV={stage:G.clamp(d.s|0,0,4),wavesDone:!!d.wd,towers:Array.isArray(d.tw)&&d.tw.length===4?d.tw.map(v=>v?1:0):[0,0,0,0]};
+    R.gateHp=+d.gh||0;R.gateMax=Math.max(1,+d.gm||1);R.wallOn=!!d.wo;R.hofOn=!!d.ho;
+    if(Array.isArray(d.wv)){R.wave={n:d.wv[0]|0,sizes:new Array(Math.max(1,d.wv[1]|0)),pause:d.wv[2]?1:0,left:d.wv[3]|0,done:false,src:'net'};}else R.wave=null;
+    let ch=false;
+    if(gateSolid&&gateSolid.dead!==(NV.stage>=1)){gateSolid.dead=NV.stage>=1;ch=true;if(!first&&NV.stage>=1)G.noise(1,.45,300);}
+    if(doorSolid&&doorSolid.dead!==doorOpen()){doorSolid.dead=doorOpen();ch=true;}
+    if(ch)G.refresh();
+    if(first)barSig='';
+  }
+  /* Gast: Belohnung für einen Abschnitt, den wir zusammen geschafft haben. Der eigene Spielstand wächst mit (nie zurück) */
+  function guestReward(k,i){
+    const d=realData(),m=mul(),up=n=>{if(d.stage<n)d.stage=n;if(n>=1){d.wavesDone=true;d.wallDone=true;}};
+    if(k==='wall'){up(1);G.banner('Das Tor ist kaputt!');fanfare(false);reward(REW.wall,'Burgmauer gestürmt!');later.push([3,()=>G.toast('Auf in den Burghof! Geht durch das Tor.')]);}
+    else if(k==='hof'){up(2);G.banner('Die vier Türme');fanfare(false);reward(REW.hof,'Burghof befreit!');}
+    else if(k==='tw'&&i>=0&&i<4){up(2);if(d.stage===2)d.towers[i]=1;G.addCoins(Math.round(GUARD.coins*m));
+      try{dropLoot(P.x,P.z,m<1?{ws:1,rs:1,steaks:1}:{ws:GUARD.ws,rs:GUARD.rs,steaks:1});}catch(e){err(e);}
+      try{const ps=G.shared.pass;if(ps&&ps.addPoints)ps.addPoints(GUARD.pass);}catch(e){err(e);}
+      G.banner(TOWERS[i].bro+' ist besiegt!');fanfare(false);G.toast('Der '+TOWERS[i].name+' ist frei! Deine Belohnung liegt bei dir.');}
+    else if(k==='towers'){up(3);d.towersEver=true;d.towers=[1,1,1,1];G.banner(doorOpen()?'Der Thronsaal':'Der Palast');}
+    else if(k==='king'){const first=!d.won;up(4);d.towers=[1,1,1,1];d.won=true;d.wins++;d.crown=true;
+      const xp=Math.round(KING.xpBonus*G.xpNeed()*m),c=Math.round(KING.coins*m);G.gainXp(xp);G.addCoins(c);
+      try{dropLoot(P.x,P.z,m<1?{ws:2,rs:2,scrolls:['xp'],steaks:2}:{ws:KING.ws,rs:KING.rs,scrolls:['xp','loot','gold'],steaks:3});}catch(e){err(e);}
+      let egg=false;if(first)try{const cp=G.shared.companions;if(cp&&cp.giveEgg){cp.giveEgg(1,true);egg=true;}}catch(e){err(e);}
+      try{const ps=G.shared.pass;if(ps&&ps.addPoints)ps.addPoints(KING.pass);}catch(e){err(e);}
+      R.free={t:0};G.banner('Sieg!');fanfare(true);kick(1);
+      const rw='+'+G.fmt(xp)+' XP · '+G.fmt(c)+' Münzen und Schätze liegen bei dir'+(first?' · Krone der Prinzessin (an- und ausziehen im Gespräch mit ihr)':'')+(egg?' · ein Goldenes Ei':'');
+      later.push([3.5,function show(){if(G.state==='play')openFinal(rw);else later.push([1,show]);}]);}
+    G.save();
+  }
+  /* 13.12.: auch wenn beim Gastgeber ein Fenster offen ist (HOOK.update ruht), geht der Stand weiter an die Gäste (mods/mp.js ruft G.mpIdle) */
+  (G.mpIdle=G.mpIdle||[]).push(dt=>{try{if(R&&here()&&leadOn()){syncT+=dt;syncAge+=dt;if(syncT>=.25){syncT=0;pushState(false);}}}catch(e){console.error('Mod-Fehler',e);}});
+  function guestTick(dt,d){
+    helloT-=dt;if(!NV&&helloT<=0){helloT=2;send({a:'hello'});}   // Vorschlag: alle 2 s nachfragen, bis der Stand da ist
+    if(NV&&d.stage===0)arrows(dt);
+  }
+  HOOK.update.push(dt=>{
+    if(!R||!here())return;
+    if(leadOn()){syncT+=dt;syncAge+=dt;if(syncT>=.25){syncT=0;pushState(false);}}
+    else if(NV&&!netOn()){NV=null;VR=null;R.wave=null;R.wallOn=false;R.hofOn=false;   // Gastgeber weg: wieder der eigene Stand
+      try{applyStage();if(gateSolid&&!gateSolid.dead&&P.z<46.6){gateSolid.dead=true;G.refresh();G.toast('Das Burgtor bleibt für dich offen, damit du wieder hinauskommst.');}}catch(e){err(e);}}
+  });
 
   /* ================= Wellen ================= */
   function waveAlive(){let n=0;for(const z of G.zombies)if(z.cwv&&!z.dead&&!(z.dying>0))n++;return n;}
@@ -490,21 +581,22 @@ MVZ.mod('castle',function(G){
     if(!d.letter&&R.arriveT>1.6&&!G.inLager(P.x,P.z)||!d.letter&&R.arriveT>4){openLetter();return;}
     if(R.gateAnim>0)R.gateAnim-=dt;if(R.doorAnim>0)R.doorAnim-=dt;
     if(R.kingRetry&&!G.inLager(P.x,P.z)&&d.stage===3){R.kingRetry=false;G.toast(BOSS_NAME+' sitzt wieder auf seinem Thron. Versuch es noch einmal!');}
-    /* Abschnitte */
-    if(d.stage===0){
-      if(!R.wallOn){if(!G.inLager(P.x,P.z)&&(P.z<66||R.arriveT>6&&P.x>30))startWall();}
+    /* Abschnitte (im Mehrspieler als Gast: nur der Gastgeber rechnet) */
+    if(netOn()){guestTick(dt,d);}
+    else if(d.stage===0){
+      if(!R.wallOn){if(anyBody(b=>!G.inLager(b.x,b.z)&&(b.z<66||R.arriveT>6&&b.x>30)))startWall();}
       else{runWaves(dt);
         if(d.wavesDone&&R.gateHp>0){R.trickle-=dt;if(R.trickle<=0){R.trickle=8;if(G.zombies.length<20)for(let i=0;i<2;i++)spawnWaveZ('gate',.2);}}}
       arrows(dt);
     }else if(d.stage===1){
-      if(!R.hofOn){if(P.z<44)startHof();}
+      if(!R.hofOn){if(anyBody(b=>b.z<44))startHof();}
       else{runWaves(dt);if(R.wave&&R.wave.done&&G.spawners.every(s=>s.dead||s.msp))finishHof();}
     }else if(d.stage===2){
-      for(let i=0;i<4;i++){if(d.towers[i]||R.guards[i])continue;const t=TOWERS[i],dx=P.x-G.clamp(P.x,t.x0,t.x1),dz=P.z-G.clamp(P.z,t.z0,t.z1);
-        if(hyp(dx,dz)<7||P.y>3&&hyp(dx,dz)<2)spawnGuard(i);}
+      for(let i=0;i<4;i++){if(d.towers[i]||R.guards[i])continue;const t=TOWERS[i];
+        if(anyBody(b=>{const dx=b.x-G.clamp(b.x,t.x0,t.x1),dz=b.z-G.clamp(b.z,t.z0,t.z1);return hyp(dx,dz)<7||(b.y||0)>3&&hyp(dx,dz)<2;}))spawnGuard(i);}
       for(let i=0;i<4;i++){const g=R.guards[i];if(g&&!alive(g)&&!g.z.dying)R.guards[i]=null;}
     }else if(d.stage===3){
-      if(!R.king&&inRect(P.x,P.z,HALL,.5))spawnKing();
+      if(!R.king&&anyBody(b=>inRect(b.x,b.z,HALL,.5)))spawnKing();
       if(R.king&&!alive(R.king)&&!R.king.z.dying)R.king=null;
       if(R.king&&alive(R.king))kingPhase(R.king);
     }
@@ -587,7 +679,7 @@ MVZ.mod('castle',function(G){
     if(!R||!here())return;
     const d=data();
     if(z.cg!==undefined){const i=z.cg,g=R.guards[i];if(!g||g.z!==z)return;
-      d.towers[i]=1;R.guards[i]=null;barSig='';
+      d.towers[i]=1;R.guards[i]=null;barSig='';net('tw',i);
       const m=mul();G.dropCoins(z.x,z.z,Math.round(GUARD.coins*m));
       try{dropLoot(z.x,z.z,m<1?{ws:1,rs:1,steaks:1}:{ws:GUARD.ws,rs:GUARD.rs,steaks:1});}catch(e){err(e);}
       try{const ps=G.shared.pass;if(ps&&ps.addPoints)ps.addPoints(GUARD.pass);}catch(e){err(e);}
@@ -603,7 +695,7 @@ MVZ.mod('castle',function(G){
   function win(z){
     const d=data(),m=mul(),first=!d.won;
     R.king=null;barSig='';rings.length=0;zones.length=0;warn('');
-    setStage(4);d.won=true;d.wins++;d.crown=true;
+    setStage(4);d.won=true;d.wins++;d.crown=true;net('king');
     for(const q of G.zombies)if(q!==z&&q.cw&&!q.dead&&!(q.dying>0)){G.puff(q.x,q.y+1,q.z,[.5,.5,.55],6);q.dead=true;}
     const xp=Math.round(KING.xpBonus*G.xpNeed()*m);G.gainXp(xp);
     const heap=Math.round(KING.coins*m/KING.heaps);for(let i=0;i<KING.heaps;i++){const a=i/KING.heaps*6.283;G.dropCoins(z.x+Math.cos(a)*2.5,z.z+Math.sin(a)*2.5,heap);}
@@ -621,6 +713,8 @@ MVZ.mod('castle',function(G){
   HOOK.death.push(()=>{
     if(!R)return;
     rings.length=0;zones.length=0;warn('');
+    /* 13.12. Mehrspieler: stirbt der Gastgeber, kämpfen die Gäste weiter (König und Wachen bleiben, wie sie sind) */
+    try{const m=G.shared.mp;if(m&&m.othersAlive&&m.othersAlive())return;}catch(e){}
     if(R.king&&alive(R.king)){
       R.king.z.dead=true;R.king=null;kingAngry=false;G.ZCOLS.CK=KCOL;R.kingRetry=true;barSig='';
       for(const q of G.zombies)if(q.cka)q.dead=true;
@@ -628,11 +722,11 @@ MVZ.mod('castle',function(G){
     for(const g of R.guards)if(g&&alive(g)){g.z.hp=g.z.max;g.z.burn=0;g.tk=null;g.phase=1;nextTrick(g);g.z.y=4;}
   });
   HOOK.world.push(i=>{
-    clearRun();kingAngry=false;G.ZCOLS.CK=KCOL;
+    clearRun();kingAngry=false;G.ZCOLS.CK=KCOL;NV=null;
     if(i!==idx)return;
     const d=data();d.visited=true;G.S.maps[idx]=true;tune();
     setSpawners(false);G.refresh();
-    if(d.stage===0&&d.wavesDone){R.wallOn=true;gateReady(true);}
+    if(d.stage===0&&d.wavesDone&&!netOn()){R.wallOn=true;gateReady(true);}
     setTimeout(()=>{if(here())G.banner('Schloss Berzom');},1900);
   });
   HOOK.start.push(()=>{if(!R)clearRun();});
@@ -882,6 +976,9 @@ MVZ.mod('castle',function(G){
       if(!here())return n;clearRun();applyStage();if(n===0)R.wallOn=false;return n;},
     spawnBoss(){if(!here()||!R)return null;if(data().stage!==3)this.skip(3);const c=spawnKing();return c&&c.z;},
     trickNow(){if(R)for(const c of[R.king,...R.guards])if(c&&alive(c)&&!c.tk)c.trickT=0;},
-    replay,talk,closeBox,openFinal
+    replay,talk,closeBox,openFinal,
+    /* Mehrspieler (13.12.): eigener Spielstand ohne die Sicht des Gastgebers, Stand des Gastgebers (nur beim Gast), Test-Schalter */
+    real(){return realData();},get net(){return NV;},netOn,pushState(){pushState(true);},
+    wavesNow(){if(!R||!here()||netOn())return false;R.wallOn=true;gateReady(true);return true;}
   };
 });

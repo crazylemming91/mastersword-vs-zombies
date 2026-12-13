@@ -44,7 +44,12 @@ MVZ.mod('tales',function(G){
   // gibt [Kopf, Text, Fuß] zurück und merkt sich den Tag
   function tell(){const d=data(),i=d.n%TALES.length,t=TALES[i];d.last=today();d.n++;if(!d.heard.includes(i))d.heard.push(i);
     if(G.shared.album&&d.heard.length>=TALES.length)try{G.shared.album.give('tales_all');}catch(e){}
+    try{const m=G.shared.mp;if(m&&m.online&&m.online()&&!m.inEvent)m.syncEvent('tales:told',{});}catch(e){}   // 13.12.: alle hören zu
     return['Geschichte des Tages: '+t[0],t[1],'Morgen erzähle ich dir die nächste. Sprich mich nochmal an für einen Tipp.'];}
+  /* 13.12. Mehrspieler (mods/mp.js): Erzählt der Zauberer einem die Tagesgeschichte, hören alle Mitspieler mit (jeder seine nächste Geschichte). */
+  (G.mpEvents=G.mpEvents||{})['tales:told']={fn:(x,i)=>{if(i.mine||i.late||!pending())return;const w=G.shared.wizard,t=tell();
+    let who='Ein Mitspieler';try{who=G.shared.mp.nameOf(i.from);}catch(e){}
+    if(w&&w.say)w.say(t[0],t[1],who+' hört auch zu.');else G.toast(t[0]);}};
   if(G.shared.album)G.shared.album.def('tales_all','Alle Geschichten gehört','#7d6bd1',true,'Besonderes');
   if(G.achDef)G.achDef('tl_7','Gute Zuhörer','Hör dir 7 Tagesgeschichten an',()=>data().heard.length>=7,2);
   HOOK.hud.push(st=>{if(pending()&&G.inLager(G.P.x,G.P.z)&&G.shared.wizard&&data().n>0)st.push('Der Zauberer hat eine neue Geschichte');});

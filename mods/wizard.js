@@ -120,5 +120,5 @@ MVZ.mod('wizard',function(G){
     if(!met){const y=3.15+.1*Math.sin(G.time*3);dyn.box(null,X-.07,y+.2,Z-.07,X+.07,y+.62,Z+.07,[1,.85,.2]);dyn.box(null,X-.07,y,Z-.07,X+.07,y+.13,Z+.07,[1,.85,.2]);}
   });
 
-  G.shared.wizard={speak,tips,X,Z};
+  G.shared.wizard={speak,tips,X,Z,say};   // say: 13.12. für tales.js (Mehrspieler)
 });

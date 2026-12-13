@@ -185,8 +185,9 @@ MVZ.mod('masmia',function(G){
     const x0=bx(cx),z0=bz(cz);if(P.x>x0-.35&&P.x<x0+2.35&&P.z>z0-.35&&P.z<z0+2.35)return false;
     return true;
   }
-  function push(i,dx,dz){
+  function push(i,dx,dz,net){
     const b=blocks[i];if(!b||!here()||solved(b.g)||Math.abs(b.ax)+Math.abs(b.az)>.01)return false;
+    if(hostHereM()&&!net){msend({a:'act',k:'push',i,dx,dz});b.ax=dx*.3;b.az=dz*.3;return true;}   // 13.12.: der Gastgeber schiebt, alle sehen es
     const nx=b.cx+dx,nz=b.cz+dz;
     if(!canMove(b,nx,nz)){G.beep(120,.12,'square',.04);return false;}
     b.cx=nx;b.cz=nz;b.ax=-dx*2;b.az=-dz*2;setBlockSolid(b);
@@ -204,9 +205,10 @@ MVZ.mod('masmia',function(G){
     const cx=bx(b.cx)+1,cz=bz(b.cz)+1,dx=cx-P.x,dz=cz-P.z;
     return Math.abs(dx)>=Math.abs(dz)?push(i,dx>0?1:-1,0):push(i,0,dz>0?1:-1);
   }
-  function lever(k){
+  function lever(k,net){
     const L=LEVERS[k];if(!L||!here())return false;
-    if(solved(L.g)){G.toast('Das Rätsel ist schon gelöst.');return false;}
+    if(solved(L.g)){if(!net)G.toast('Das Rätsel ist schon gelöst.');return false;}
+    if(hostHereM()&&!net){msend({a:'act',k:'lever',j:k});G.beep(300,.1,'square',.05);return true;}
     for(const b of blocks)if(b.g===L.g){b.cx=BLOCKS[b.i].s[0];b.cz=BLOCKS[b.i].s[1];b.ax=b.az=0;setBlockSolid(b);}
     for(const b of blocks)if(b.g===L.g&&P.x>bx(b.cx)-.4&&P.x<bx(b.cx)+2.4&&P.z>bz(b.cz)-.4&&P.z<bz(b.cz)+2.4){P.x=bx(b.cx)+1;P.z=bz(b.cz)+2.6;}
     try{G.refresh();}catch(e){err(e);}
@@ -225,9 +227,10 @@ MVZ.mod('masmia',function(G){
     else G.toast(n===1?'Die Fackel brennt. Schnell, zünde die anderen an!':'Noch '+(4-n)+'!');
     return true;
   }
-  function crystal(j){
+  function crystal(j,net){
     if(!here()||j<0||j>2)return false;const d=D();
-    if(d.crys){G.toast('Die Kristalle leuchten schon richtig.');return false;}
+    if(d.crys){if(!net)G.toast('Die Kristalle leuchten schon richtig.');return false;}
+    if(hostHereM()&&!net){msend({a:'act',k:'crys',j});G.beep(520+crysNow[j]*120,.14,'sine',.05);return true;}
     const lk=MP.link[np()-1];
     for(let k=j;k<=Math.min(2,j+lk);k++)crysNow[k]=(crysNow[k]+1)%4;G.beep(520+crysNow[j]*120,.14,'sine',.05);
     if(lk&&!crysTold){crysTold=true;G.toast(lk===1?'Zu zweit sind die Kristalle verbunden: Jeder Kristall dreht den rechts daneben mit.':'Zu mehreren sind die Kristalle verbunden: Jeder Kristall dreht alle rechts daneben mit.');}
@@ -243,9 +246,9 @@ MVZ.mod('masmia',function(G){
   }
   function useDoor(id){
     const d=D(),k=DOORS[id].kind;if(d.open[id])return false;
-    if(k==='key'){if(d.keys>0){d.keys--;G.toast('Du schließt die Tür mit einem kleinen Schlüssel auf.');openDoor(id,true);return true;}
+    if(k==='key'){if(d.keys>0){d.keys--;G.toast('Du schließt die Tür mit einem kleinen Schlüssel auf.');openDoor(id,true);msend({a:'act',k:'open',id});pushM(true);return true;}
       G.toast('Die Tür ist verschlossen. Du brauchst einen kleinen Schlüssel.');G.SND.no();return false;}
-    if(k==='big'){if(d.big){G.toast('Der Magierschlüssel passt! Das Magiertor geht auf.');openDoor(id,true);return true;}
+    if(k==='big'){if(d.big){G.toast('Der Magierschlüssel passt! Das Magiertor geht auf.');openDoor(id,true);msend({a:'act',k:'open',id});pushM(true);return true;}
       G.toast('Das ist das Magiertor. Du brauchst den Magierschlüssel.');G.SND.no();return false;}
     G.toast(DOOR_HINT[k]||'Die Tür ist zu.');G.SND.no();return false;
   }
@@ -531,14 +534,88 @@ MVZ.mod('masmia',function(G){
     else z.aggro=true;
   });
 
+  /* ================= 13.12.: Mehrspieler im Tempel (Kanal 'msm') =================
+     Vorher hatte jeder Spieler seinen eigenen Tempel: Türen, Blöcke, Kristalle und Zwischengegner zählten nur auf dem
+     eigenen Gerät, die Wächter des Gasts entfernte mp.js. Jetzt ist der Gastgeber der Chef: er schickt offene Türen,
+     gelöste Rätsel, Blöcke, Kristalle und Kämpfe. Was der Gastgeber geschafft hat, kommt auch in den Spielstand des Gasts
+     (Fortschritt für alle). Gast-Aktionen (Block, Hebel, Kristall, Tür mit eigenem Schlüssel, Endkampf) gehen als Wunsch
+     an den Gastgeber. Truhen bleiben für jeden einzeln (jeder bekommt seine Belohnung). Gastgeber weg: allein weiter. */
+  const MCH='msm';
+  const roleM=()=>{try{const m=G.shared.mp;return m&&m.role||null;}catch(e){return null;}};
+  const hostHereM=()=>!!(G.NET&&G.NET.guest)&&here();
+  const leadHereM=()=>roleM()==='host'&&here()&&!!(G.NET&&G.NET.remotes&&G.NET.remotes.length);
+  function msend(d,latest){try{const m=G.shared.mp;if(m&&m.role&&m.send)m.send(MCH,d,latest?{latest:true}:undefined);}catch(e){}}
+  let netM=null,mSig='',mAge=0,mT=0,mHello=0,mSyncT=0;
+  function snapM(){const d=peek();
+    return{a:'st',o:DIDS.filter(id=>d.open&&d.open[id]).join(''),b1:d.blk1?1:0,b2:d.blk2?1:0,tc:d.torch?1:0,cy:d.crys?1:0,g:(d.goal||[0,0,0]).slice(),cn:crysNow.slice(),
+      bl:blocks.map(b=>[b.cx,b.cz]),m:MB.map(b=>d[b.id]?1:0),cl:Object.keys(d.cleared||{}).filter(k=>d.cleared[k]),f:F&&F.on?(F.z&&alive(F.z)?2:1):0,fw:d.wins|0};}
+  function pushM(force){
+    if(!leadHereM())return;const st=snapM(),sig=JSON.stringify(st);
+    if(!force&&sig===mSig&&mAge<1.5)return;mSig=sig;mAge=0;msend(st,!force);
+  }
+  G.mpChans=G.mpChans||{};
+  G.mpChans[MCH]=(d,from)=>{try{mgot(d,from|0);}catch(e){err(e);}};
+  function mgot(m,from){
+    if(!m||!here())return;
+    if(roleM()==='host'){
+      if(m.a==='hello'){pushM(true);return;}
+      if(m.a!=='act')return;
+      if(m.k==='push')push(m.i|0,clamp(m.dx|0,-1,1),clamp(m.dz|0,-1,1),true);
+      else if(m.k==='lever')lever(m.j|0,true);
+      else if(m.k==='crys')crystal(m.j|0,true);
+      else if(m.k==='open'&&DOORS[m.id]&&(DOORS[m.id].kind==='key'||DOORS[m.id].kind==='big')){if(openDoor(String(m.id),true))G.toast('Ein Mitspieler hat eine Tür aufgeschlossen.');}
+      else if(m.k==='fight'&&!F){const r=G.NET&&G.NET.remotes&&G.NET.remotes.find(q=>q.id===from);
+        /* Vorschlag: der Gastgeber wird in den Thronsaal geholt, der Kampf beginnt für alle */
+        if(room!=='T'){const c=r&&roomOfPos(r.x,r.z)==='T'?[r.x,r.z]:[bx(STAIRS[2].to.x),bz(STAIRS[2].to.z)];P.x=c[0];P.z=c[1];P.y=0;P.kx=P.kz=0;P.protect=Math.max(P.protect,2);room='T';G.toast('Ein Mitspieler ist beim Magier. Du wirst in den Thronsaal geholt!');}
+        startFight();}
+      pushM(true);return;}
+    if(m.a==='st'&&hostHereM())applyM(m);
+  }
+  function applyM(m){
+    const d=D(),was=netM;let ref=false;
+    for(const id of String(m.o||''))if(DOORS[id]&&!d.open[id]){openDoor(id,true);if(was)G.toast('Ein Mitspieler hat eine Tür geöffnet.');}
+    if(m.b1&&!d.blk1){d.blk1=true;ref=true;}if(m.b2&&!d.blk2){d.blk2=true;ref=true;}
+    if(m.tc&&!d.torch)d.torch=true;if(m.cy&&!d.crys)d.crys=true;
+    /* Türen, die zu einem gelösten Rätsel gehören, gleich mit öffnen (der Gastgeber öffnet sie erst kurz danach) */
+    for(const [f,id] of [['b1','G'],['b2','I'],['tc','B'],['cy','H']])if(m[f]&&!d.open[id])openDoor(id,true);
+    if(m.m&&m.m[0]&&!d.open.C)openDoor('C',true);
+    if(Array.isArray(m.g)&&m.g.length===3)d.goal=m.g.map(v=>clamp(v|0,0,3));
+    if(Array.isArray(m.cn))for(let j=0;j<3;j++)crysNow[j]=clamp(m.cn[j]|0,0,3);
+    if(Array.isArray(m.bl))blocks.forEach((b,i)=>{const q=m.bl[i];if(!q||solved(b.g))return;const cx=q[0]|0,cz=q[1]|0;
+      if(b.cx!==cx||b.cz!==cz){const dx=cx-b.cx,dz=cz-b.cz;b.cx=cx;b.cz=cz;if(Math.abs(dx)+Math.abs(dz)===1){b.ax=-dx*2;b.az=-dz*2;G.beep(90,.18,'triangle',.05,-20);}setBlockSolid(b);ref=true;}});
+    if(ref)placeBlocksKeep();
+    (m.m||[]).forEach((v,k)=>{const b=MB[k];if(!b||!v||d[b.id])return;d[b.id]=true;d.cleared[b.room]=true;
+      if(was&&!was.m[k]){G.banner(b.name+' besiegt!');G.addCoins(REW.mb);const xp=Math.round(REW.mbXp*G.xpNeed());G.gainXp(xp);G.toast('+'+fmt(REW.mb)+' Münzen und +'+fmt(xp)+' XP.');}});
+    for(const r of m.cl||[])if(ROOMS[r]&&!d.cleared[r])d.cleared[r]=true;
+    /* Magier besiegt beim Gastgeber, während ich im Tempel war: auch mein Sieg */
+    if(was&&(m.fw|0)>was.fw&&was.f)win();
+    netM={f:m.f|0,fw:m.fw|0,m:(m.m||[]).slice()};mSyncT=0;
+  }
+  function placeBlocksKeep(){for(const g of[1,2])if(solved(g)){const bs=blocks.filter(b=>b.g===g);bs.forEach((b,k)=>{b.cx=PLATES[g][k][0];b.cz=PLATES[g][k][1];setBlockSolid(b);});}try{G.refresh();}catch(e){err(e);}}
+  function netTickM(dt){
+    if(hostHereM()){mHello-=dt;mSyncT+=dt;if((!netM||mSyncT>4)&&mHello<=0){mHello=2;msend({a:'hello'});}return;}
+    if(netM){netM=null;placeBlocks();try{G.refresh();}catch(e){err(e);}room='';
+      G.toast('Der Gastgeber ist nicht mehr im Tempel. Du spielst hier allein weiter, dein Fortschritt bleibt.');}
+    if(leadHereM()){
+      /* Wächter und Zwischengegner auch dort, wo nur ein Mitspieler ist */
+      for(const q of G.NET.remotes){const r=q&&roomOfPos(q.x,q.z);if(r&&r!=='T'&&r!==room)spawnRoom(r);}
+      mT+=dt;mAge+=dt;if(mT>=.2){mT=0;pushM(false);}}
+  }
+  /* 13.12.: auch wenn beim Gastgeber ein Fenster offen ist (HOOK.update ruht), geht der Stand weiter an die Gäste (mods/mp.js ruft G.mpIdle) */
+  (G.mpIdle=G.mpIdle||[]).push(dt=>{try{if(leadHereM()){mT+=dt;mAge+=dt;if(mT>=.2){mT=0;pushM(false);}}}catch(e){console.error('Mod-Fehler',e);}});
   function enterRoom(r){
     const d=D();if(!r)return;
     if(!d.visited[r]){d.visited[r]=true;const R=ROOMS[r];if(r!=='R1')G.toast(R.name+(R.f!==3?' ('+FLOORS[R.f]+')':''));}
+    /* 13.12.: Gast mit Gastgeber im Tempel: Wächter, Zwischengegner und Magier kommen vom Gastgeber */
+    if(hostHereM()){if(r==='T'&&!d.won&&!(netM&&netM.f))msend({a:'act',k:'fight'});return;}
     if(r==='T'){if(!F&&!d.won)startFight();return;}
-    const n=ROOM_GUARDS[r];
+    spawnRoom(r);
+  }
+  function spawnRoom(r){
+    const d=D(),n=ROOM_GUARDS[r];
     if(n&&!d.cleared[r]&&!G.zombies.some(z=>z.msRoom===r&&alive(z))){
       for(let i=0;i<n;i++){const p=freeSpot(r,6),k=i%2?'MT2':'MT1';put(k,p[0],p[1],GUARD[k].h,GUARD[k].d,GUARD_XP,{msRoom:r});}}
-    MB.forEach((b,k)=>{if(b.room===r&&!d[b.id]&&!mbs[k]&&!G.zombies.some(z=>z.msMb===k+1&&alive(z)))later.push([.8,()=>{if(here()&&room===r&&!mbs[k]&&!D()[b.id])spawnMb(k);}]);});
+    MB.forEach((b,k)=>{if(b.room===r&&!d[b.id]&&!mbs[k]&&!G.zombies.some(z=>z.msMb===k+1&&alive(z)))later.push([.8,()=>{if(here()&&(room===r||leadHereM())&&!mbs[k]&&!D()[b.id]&&!G.zombies.some(z=>z.msMb===k+1&&alive(z)))spawnMb(k);}]);});
   }
 
   HOOK.update.push(dt=>{
@@ -556,6 +633,7 @@ MVZ.mod('masmia',function(G){
     {const u=U();if(u&&u.air&&u.air.fill){try{u.air.fill(u.air.max?u.air.max():999);}catch(e){}}}
     for(const z of G.zombies)if(!z.ms&&!z.net&&!z.dead)z.dead=true;
     const r=roomOfPos(P.x,P.z);if(r&&r!==room){room=r;enterRoom(r);}
+    netTickM(dt);
     /* Fackeln */
     const d=peek();
     if(!d.torch)for(let j=0;j<4;j++)if(torchT[j]>0){torchT[j]-=dt;if(torchT[j]<=0){torchT[j]=0;G.beep(160,.25,'sine',.04,-60);if(room==='R2')G.toast('Eine Fackel ist ausgegangen! Sei schneller.');}}
@@ -1020,10 +1098,11 @@ MVZ.mod('masmia',function(G){
     killMb(k){const s=mbs[k];if(!s||!alive(s.z))return false;G.hurtZombie(s.z,s.z.hp+1,true);return true;},
     killAll(){for(const z of G.zombies)if(z.ms&&alive(z)&&!z.msBoss&&!z.msFake)G.hurtZombie(z,z.hp+1,true);},
     portal:openPortal,travelTo,portalList,closeBox,readSign,
+    pushState(){pushM(true);},
     win(){if(!here())return false;if(!F)startFight();if(F&&!F.z)spawnBoss();win();return true;}
   };
   Object.defineProperties(api,{
-    active:{get:here},room:{get:()=>room},data:{get:()=>D()},F:{get:()=>F},mbs:{get:()=>mbs},blocks:{get:()=>blocks},torchT:{get:()=>torchT},crysNow:{get:()=>crysNow},
+    active:{get:here},room:{get:()=>room},synced:{get:()=>!!netM},data:{get:()=>D()},F:{get:()=>F},mbs:{get:()=>mbs},blocks:{get:()=>blocks},torchT:{get:()=>torchT},crysNow:{get:()=>crysNow},
     modal:{get:()=>modal},portalAt:{get:()=>portal},bossesDone:{get:bossesDone},doorOpen:{get:doorOpen},
     items:{get:()=>({hub:IT_HUB,portal:IT_PORTAL,exit:IT_EXIT,doors:IT_DOOR,chests:IT_CHEST,stairs:IT_STAIR,blocks:IT_BLOCK})}
   });
