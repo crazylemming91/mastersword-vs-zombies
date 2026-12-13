@@ -133,7 +133,7 @@ body.touch #menu .mstart .sub{display:none}
       grid.appendChild(c1);grid.appendChild(c2);
       // Karte 3: Zusammen spielen
       const c3=document.createElement('div');c3.className='ms-card';c3.style.gridColumn='1/-1';
-      c3.innerHTML='<h3>Zusammen spielen</h3><p>Bis zu 4 Spieler. Einer erstellt ein Spiel und schickt seinen Code, die anderen treten mit dem Code bei.</p>'+
+      c3.innerHTML='<h3>Zusammen spielen</h3><p>Bis zu 4 Spieler. Einer erstellt ein Spiel und zeigt seinen QR-Code, die anderen scannen ihn mit der Handy-Kamera.</p>'+
         '<div class="ms-row"><button type="button" id="msHost">Spiel erstellen</button><button type="button" id="msJoin" class="alt">Mit Code beitreten</button></div>';
       grid.appendChild(c3);
       setup.replaceWith(grid);

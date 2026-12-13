@@ -37,7 +37,9 @@ MVZ.mod('jobs',function(G){
      „Bring mir …“ bleibt eigenes Material. Ein schon fertiger eigener Auftrag wird nicht ersetzt. */
   function mpShare(i,j){try{const m=G.shared.mp;if(!m||!m.online||!m.online()||m.inEvent)return;j.tid=Math.random().toString(36).slice(2,8);j.team=1;
     m.syncEvent('jobs:new',{i,k:j.k,type:j.type,m:j.m,n:j.n,tid:j.tid},{keep:'jobs:'+i});}catch(e){}}
-  (G.mpEvents=G.mpEvents||{})['jobs:new']={fn:(x,info)=>{if(info.mine||!KIND[x.type]||!(x.i>=0&&x.i<WANT.length))return;const d=data(),cur=d.list[x.i];
+  /* 13.12. abends: Erstellen Gastgeber und Gast gleichzeitig einen Auftrag (beide befreien den Dorfbewohner), gilt die Reihenfolge des Gastgebers bei allen.
+     Darum übernimmt der Gast auch seinen eigenen Auftrag, wenn er vom Gastgeber zurückkommt (gleiche tid wird übersprungen). */
+  (G.mpEvents=G.mpEvents||{})['jobs:new']={fn:(x,info)=>{const guest=(()=>{try{return!!(G.shared.mp&&G.shared.mp.isGuest());}catch(e){return false;}})();if((info.mine&&!guest)||!KIND[x.type]||!(x.i>=0&&x.i<WANT.length))return;const d=data(),cur=d.list[x.i];
     if(cur&&cur.tid===x.tid)return;if(cur&&progress(cur)>=cur.n)return;
     const j={k:String(x.k),type:x.type,m:String(x.m||''),n:Math.max(1,x.n|0),base:x.type==='bring'?0:KIND[x.type].stat(),tid:String(x.tid||''),team:1};d.list[x.i]=j;
     if(!info.late&&freed(x.i))G.toast('Gemeinsamer Auftrag für '+story().villagers[x.i].name+': '+text(j));}};
