@@ -27,7 +27,7 @@ MVZ.mod('minispiele',function(G){
   const mainW=()=>!!G.W&&(G.S.world<6||!!G.W.main)&&!!G.W.bigLager;
   const two=n=>(n<10?'0':'')+n;
   function today(){try{const p=SH.progress;if(p&&p.today){const t=String(p.today());if(/^\d{4}-\d\d-\d\d$/.test(t))return t;}}catch(e){}const n=new Date();return n.getFullYear()+'-'+two(n.getMonth()+1)+'-'+two(n.getDate());}
-  const base=()=>{const k=['N','E','M','G','T','Z'][Math.min(5,G.S.world)]||'N',t=G.ZT[k]||G.ZT.N;return Math.max(1,(t.coins||5)*(G.coinMul?G.coinMul():1));};
+  const base=()=>{const k=['N','E','M','G','T','Z'][Math.min(5,G.S.world)]||'N',t=G.ZT[k]||G.ZT.N;return Math.max(1,(t.coins||5)*(G.mgCoinMul?G.mgCoinMul():G.coinMul?G.coinMul():1));};
   function left(){const d=data();return d.day===today()?Math.max(0,CFG.perDay-d.dayN):CFG.perDay;}
 
   /* Ende einer Runde: Rekord, Münzen */

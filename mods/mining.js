@@ -645,7 +645,7 @@ MVZ.mod('mining',function(G){
   });
 
   /* ================= Werkbank: Rezepte ================= */
-  const zCoins=()=>{const k=CFG.coinKey[Math.min(5,Math.max(0,TIDX(G.S.world)))],t=G.ZT[k]||G.ZT.N||{coins:5};return Math.max(1,Math.round(CFG.coinMul*t.coins*(G.coinMul?G.coinMul():1)));};
+  const zCoins=()=>{const k=CFG.coinKey[Math.min(5,Math.max(0,TIDX(G.S.world)))],t=G.ZT[k]||G.ZT.N||{coins:5};return Math.max(1,Math.round(CFG.coinMul*t.coins*(G.mgCoinMul?G.mgCoinMul():G.coinMul?G.coinMul():1)));};
   const tool=()=>G.touch?'Knopf „Bauen“':'Taste G';
   const RECIPES=[
     {id:'block',grp:'bauen',col:'#7f868c',name:()=>'2 Steinblöcke',txt:'Zum Bauen von Mauern',cost:{stein:4},

@@ -40,7 +40,7 @@ MVZ.mod('parkour',function(G){
   const two=n=>(n<10?'0':'')+n;
   function today(){try{const p=SH.progress;if(p&&p.today){const t=String(p.today());if(/^\d{4}-\d\d-\d\d$/.test(t))return t;}}catch(e){}const n=new Date();return n.getFullYear()+'-'+two(n.getMonth()+1)+'-'+two(n.getDate());}
   function fmtT(s){if(!(s>=0))return'-';const d=Math.floor(s*10+1e-6),m=Math.floor(d/600),r=d-m*600;return m+':'+two(Math.floor(r/10))+','+(r%10);}
-  const base=()=>{const k=['N','E','M','G','T','Z'][Math.min(5,G.S.world)]||'N',t=G.ZT[k]||G.ZT.N;return Math.max(1,(t.coins||5)*(G.coinMul?G.coinMul():1));};
+  const base=()=>{const k=['N','E','M','G','T','Z'][Math.min(5,G.S.world)]||'N',t=G.ZT[k]||G.ZT.N;return Math.max(1,(t.coins||5)*(G.mgCoinMul?G.mgCoinMul():G.coinMul?G.coinMul():1));};
   const myName=()=>String(G.S.name||'Spieler').slice(0,20);
 
   /* ================= Zustand ================= */

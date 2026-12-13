@@ -252,7 +252,7 @@ MVZ.mod('fishing',function(G){
     award(id,L.x,L.z);
   }
   function coins(range){
-    const t=G.ZT[zKey()],n=Math.max(1,Math.round((t?t.coins:5)*rnd(range[0],range[1])*G.coinMul()));
+    const t=G.ZT[zKey()],n=Math.max(1,Math.round((t?t.coins:5)*rnd(range[0],range[1])*(G.mgCoinMul?G.mgCoinMul():G.coinMul())));
     G.addCoins(n);return n;
   }
   /* Der Fang kommt beim Spieler an */
