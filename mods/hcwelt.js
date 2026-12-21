@@ -291,7 +291,7 @@ MVZ.mod('hcwelt',function(G){
   for(const id of['hand','messer','stick','bogen']){const w=CFG.WP[id];
     G.toolDef('hcw_'+id,{name:w.name,icon:icon(id),own:()=>false,dmg:()=>w.dmg,
       use(){if(!inWorld())return;if(id==='bogen')bowUse();else melee(id);},hand:id==='hand'?null:handDraw(id)});}
-  function myHot(){const r=R(),n=Math.max(8,(G.S.hot||[]).length),h=new Array(n).fill(null);let i=0;for(const id of['hand','messer','stick','bogen'])if(own(id))h[i++]='hcw_'+id;return h;}
+  function myHot(){const r=R(),n=Math.max(8,(G.S.hot||[]).length),h=new Array(n).fill(null);let i=0;for(const id of['hand','messer','stick','bogen'].concat(api.moreWp||[]))if(own(id)&&i<n)h[i++]='hcw_'+id;return h;}   // api.moreWp: weitere Waffen (mods/hcmehr2.js: Speer, Steinaxt)
   function applyHot(selId){const S=G.S,h=myHot();S.hot=h;let i=h.indexOf('hcw_'+(selId||R().sel||'hand'));if(i<0)i=0;S.sel=i;if(G.resetSig)G.resetSig();}
   function curWeapon(){const s=G.sel;return typeof s==='string'&&s.indexOf('hcw_')===0?s.slice(4):null;}
 
@@ -582,7 +582,7 @@ body.touch #hcwBox .sh div{padding:3px 6px;gap:6px}body.touch #hcwBox .sh div sm
     /* Uhr */
     const before=isDay();r.t+=dt*(quick?CFG.QUICK:1);
     if(r.t>=CYCLE()){r.t-=CYCLE();r.day++;const d=D();if(d.bestDay<r.day)d.bestDay=r.day;say('Tag '+r.day+' beginnt. Die Sonne verbrennt die Zombies draußen.');beep(523,.14,'triangle',.05);setTimeout(()=>beep(784,.24,'triangle',.05),130);}
-    else if(before&&!isDay()){say('Es wird Nacht. Jetzt kommen die Zombies! Das Haus ist sicher.');beep(247,.5,'triangle',.05,-110);}
+    else if(before&&!isDay()){say('Die Nacht beginnt. Jetzt kommen die Zombies! Nagel Tür und Fenster zu.');beep(247,.5,'triangle',.05,-110);}
     /* Balken */
     bars(dt);
     /* Ausdauer des Kerns immer voll (Springen, Ausweichen); Rennen regelt der eigene Balken */
@@ -894,7 +894,7 @@ body.touch #hcwP .go{display:none}
     give(item,n){const r=R();n=n==null?1:n;if(item==='coins'||item==='muenzen')r.coins+=n;else if(item in r.items)r.items[item]+=n;
       else if(item==='messer'||item==='stick'||item==='bogen'){r.wp[item]=!!n;if(item==='bogen'&&r.quiver<1){r.quiver=1;r.arrows=CFG.QUIVER[1];}if(inWorld())applyHot(item);}
       else if(item==='pfeile'||item==='arrows')r.arrows=Math.max(0,r.arrows+n);else if(item==='tasche')r.quiver=clamp(n,0,2);hudT=0;return r;},
-    setTime,
+    setTime,applyHot,moreWp:[],   // applyHot/moreWp: für mods/hcmehr2.js (Werkbank-Waffen in die Leiste)
     tp(ort){const T={haus:[START.x,START.z,START.yaw],shop:[SHOP.cx+1.2,SHOP.cz,-Math.PI/2],teich:[14,36,-Math.PI/2],fluss:[90,22,0],wald:[96,64,Math.PI/2],
       t1:[60,42.5,0],t2:[89.5,76,-Math.PI/2],t3:[122,57,Math.PI/2],t4:[122,74.8,Math.PI],t5:[112,74,0],hoehle:[123.5,67.25,Math.PI/2],baum:[TREES[0][0],TREES[0][1]+2,0],stein:[EXIT.x,EXIT.z+2,0]};
       const t=T[ort];if(t){placeP(t[0],t[1],t[2]);return true;}try{const c=api.cave;if(c&&c.tp)return c.tp(ort);}catch(e){err(e);}return false;},

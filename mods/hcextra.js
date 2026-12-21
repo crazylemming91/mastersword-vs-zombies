@@ -245,6 +245,7 @@ body.touch #hxBox .ch{gap:3px;margin-bottom:4px}body.touch #hxBox .ch span{paddi
     if(!bxOpen){bxFrom=G.state==='play';if(bxFrom)G.setState('modal');}bx.hidden=false;bxOpen=true;return true;}
   function closeBox(){if(!bx||!bxOpen)return;bx.hidden=true;bxOpen=false;if(bxFrom&&G.state==='modal')G.setState('play');bxFrom=false;panelT=0;}
   /* Rucksack */
+  const PACKX=[],FIREX=[],xtra=(L,A,row,o)=>{let h='';for(const f of L)try{h+=f(A,row,o)||'';}catch(e){err(e);}return h;};   // Haken: addPack, addFire
   function vPack(A){
     const x=X(),r=HC.run(),n=Object.keys(D().pages).length;
     let h='<div class="ch"><span>Holz <b>'+x.holz+'</b></span><span>Steine <b>'+x.stein+'</b></span><span>Kräuter <b>'+x.kraut+'</b></span><span>Schnur <b>'+x.schnur+'</b></span>'+
@@ -259,6 +260,7 @@ body.touch #hxBox .ch{gap:3px;margin-bottom:4px}body.touch #hxBox .ch span{paddi
     h+=row('Flasche füllen','Am Teich oder am Fluss.',A('Füllen',()=>act('fill'),{dis:x.fl>0}));
     h+=row('Kräuter essen','Machen dich gesund, wenn du krank bist.',A('Essen',()=>act('herb'),{dis:!(x.kraut>0)}));
     h+=row('Bratapfel essen','+'+CFG.BRAT.food+' Essen, +'+CFG.BRAT.stam+' Ausdauer.',A('Essen',()=>act('brat'),{dis:!(x.brat>0)}));
+    h+=xtra(PACKX,A,row);   // weitere Einträge (mods/hcmehr2.js)
     h+='</div><p class="hint"><small>Holz: an Büschen. Steine: graue Haufen. Kräuter: weiße Blüten. Schnur: in Truhen.</small></p>';
     return{title:'Rucksack',html:h,foot:A('Tagebuch ('+n+'/'+PAGES.length+')',()=>openDiary())+A('Rekorde',()=>openRec())+A('Fertig',null,{close:true,alt:true})};}
   function openPack(){if(!inW())return false;return open(vPack);}
@@ -271,6 +273,7 @@ body.touch #hxBox .ch{gap:3px;margin-bottom:4px}body.touch #hxBox .ch span{paddi
       h+=row('Apfel braten','Du hast '+r.items.apfel+(r.items.apfel===1?' Apfel':' Äpfel')+'. Ein Bratapfel gibt +'+CFG.BRAT.food+' Essen.',A('Braten',()=>cook('apple',f),{dis:!(r.items.apfel>0)}));
       h+=row('Wasser abkochen','Flasche: '+FL_TXT[x.fl]+'. Abgekochtes Wasser ist sauber.',A('Abkochen',()=>cook('boil',f),{dis:x.fl!==1}));
       h+=row('Holz nachlegen','1 Holz: +'+Math.round(CFG.FIRE.add/60)+' Minute. Du hast '+x.holz+' Holz.',A('Nachlegen',()=>cook('wood',f),{dis:!(x.holz>0)}));
+      h+=xtra(FIREX,A,row,f);   // weitere Feuer-Aktionen (mods/hcmehr2.js: Fisch braten)
       return{title:'Lagerfeuer',html:h,foot:A('Rucksack',()=>{view=vPack;})+A('Fertig',null,{close:true,alt:true})};});}
   /* Tagebuch */
   let pg=0;
@@ -588,6 +591,7 @@ body.touch #hxRow .tx{flex:0 0 auto;font-size:10.5px;white-space:nowrap;backgrou
     setTimeout(()=>{if(G.state==='shop')G.setState('play');if(a[1]==='diary')openDiary();else if(a[1]==='rec')openRec();},0);return true;});
 
   /* ================= Für Tests ================= */
-  G.shared.hcextra={CFG,PAGES,PAGE_OF,STONES,HERBS,BUSH,BOARD,X,data:D,build,act,cook,gather,noise,level,setWx,best,openPack,openDiary,openRec,closeBox,toggleSneak,placeOk,
+  G.shared.hcextra={addPack(f){PACKX.push(f);},addFire(f){FIREX.push(f);},makeSick,nearFire,   // Haken für mods/hcmehr2.js
+    CFG,PAGES,PAGE_OF,STONES,HERBS,BUSH,BOARD,X,data:D,build,act,cook,gather,noise,level,setWx,best,openPack,openDiary,openRec,closeBox,toggleSneak,placeOk,
     get boxOpen(){return bxOpen;},get sneak(){return sneak;},set sneak(v){toggleSneak(v);},get crawl(){return crawlT;},set crawl(v){crawlT=+v||0;},get loud(){return lvNow;},get fires(){return FIRES;}};
 });
