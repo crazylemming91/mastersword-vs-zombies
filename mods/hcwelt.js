@@ -223,7 +223,7 @@ MVZ.mod('hcwelt',function(G){
     if(src&&src.x!==undefined&&!opt.noPush){const dx=P.x-src.x,dz=P.z-src.z,l=hyp(dx,dz)||1;P.kx+=dx/l*CFG.PUSH_ME;P.kz+=dz/l*CFG.PUSH_ME;}
     try{if(SH.feel&&SH.feel.kick)SH.feel.kick(.35);}catch(e){}
     hudT=0;
-    if(r.bp.every(v=>v>=4))die();
+    if(r.bp.every(v=>v>=4)){try{if(api.beforeDie&&api.beforeDie())return;}catch(e){err(e);}die();}   // Haken für mods/hcextra.js (Letzte Chance)
   }
   /* Pflaster: das schlimmste Teil eine Stufe besser. Verband: zwei Stufen (Erfinder) */
   function heal(stages){const r=R();let any=false;
@@ -371,6 +371,7 @@ MVZ.mod('hcwelt',function(G){
      die Höhle fängt von vorn an. Du wachst im Haus auf. Im Abenteuer geht nichts verloren. */
   function die(){
     const d=D(),r=R(),day=r.day;
+    try{if(api.onDie)api.onDie(r);}catch(e){err(e);}   // Haken für mods/hcextra.js (Rekord-Tafel)
     d.deaths=(d.deaths||0)+1;if(d.bestDay<day)d.bestDay=day;
     d.run=newRun();
     for(const z of G.zombies)if(isHc(z))z.dead=true;
@@ -476,6 +477,7 @@ body.touch #hcwBox .sh div{padding:3px 6px;gap:6px}body.touch #hcwBox .sh div sm
     const newW=['messer','stick','bogen'].find(k=>inh[k]);
     applyHot(newW||curWeapon()||'hand');if(newW)R().sel=newW;
     hudT=0;
+    try{if(api.onChest)api.onChest(c);}catch(e){err(e);}   // Haken für mods/hcextra.js (Tagebuch-Seiten)
     if(inh.brief){box('Ein Brief aus Truhe '+c.id,'<p style="font-size:1.25em">'+G.esc(TXT.t4)+'</p><i class="sg">?</i>',[{t:'Weiter'}],'letter');}
     else say('Truhe '+c.id+': '+got.join(', ')+'.'+(newW?' Tippe in der Leiste auf die Waffe.':''));
     G.save();
@@ -499,6 +501,7 @@ body.touch #hcwBox .sh div{padding:3px 6px;gap:6px}body.touch #hcwBox .sh div sm
     if(r.water>=CFG.MAX.water-.5){say('Du hast keinen Durst.');return;}
     r.water=Math.min(CFG.MAX.water,r.water+CFG.DRINK);drinkCd=1;hudT=0;
     G.floatText(P.x,P.y+1.9,P.z,'+'+CFG.DRINK+' % Wasser','gain');beep(380,.12,'sine',.05,-160);setTimeout(()=>beep(300,.12,'sine',.04,-120),130);
+    try{if(api.onDrink)api.onDrink();}catch(e){err(e);}   // Haken für mods/hcextra.js (schmutziges Wasser)
   }
   function pick(i){const r=R();if((r.trees[i]||0)>r.age){say('Hier hängt gerade kein Apfel.');return;}
     r.trees[i]=r.age+CFG.APPLE_REGROW;r.items.apfel++;hudT=0;const t=TREES[i];G.floatText(t[0],2.4,t[1],'+1 Apfel','gain');try{G.SND.coin();}catch(e){}}
@@ -881,7 +884,7 @@ body.touch #hcwP .go{display:none}
   }
 
   /* ================= Für Tests und andere Mods ================= */
-  const api={CFG,TXT,MAP,idx,HOUSE,START,SHOP,EXIT,FOREST,ROAD,CHESTS:allChests,TREES,FTREES,LOOK,
+  const api={CFG,TXT,MAP,idx,HOUSE,START,SHOP,EXIT,FOREST,ROAD,CHESTS:allChests,TREES,FTREES,BUSHES,LOOK,
     inWorld,data:D,run:R,go,leave,die,newRun,unlocked,why,
     spawnHC,spawnKey,defZ,pickKind,hitZ,dropCoins,addCoins,bodyHit,heal,useItem,openChest,addChest,placeP,box,closeBox,later,say,inCave,inForest,inHouse,isHc,alive,guestHere,
     get boxOpen(){return boxOpen;},get arrows(){return arrows;},get isDay(){return isDay();},get dayness(){return dayness();},
