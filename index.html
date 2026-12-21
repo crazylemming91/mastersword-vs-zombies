@@ -1235,7 +1235,7 @@ function drawHero(mesh,h){
     let m=M.mul(base,M.mul(M.tr(sd*.15,.75,0),M.rx(h.sit?-1.45:ps?(sd<0?ps.rl||0:ps.ll||0):sd*walk)));
     mesh.box(m,-.125,-.75,-.125,.125,0,.125,L.dress&&!A(2)?skinC:legC);mesh.box(m,-.135,-.75,-.135,.135,-.6,.17,shoeC);
     const right=sd<0,ang=ps&&(right?ps.ra:ps.la)!==undefined?(right?ps.ra:ps.la):right?(it==='bow'?-1.45:-.25-sw*1.5):-sd*walk*.7;
-    m=M.mul(base,M.mul(M.tr(sd*(f?.39:.41),1.42,0),M.rx(ang)));
+    m=(right&&h.me&&it==='sword'&&h.swing>0&&SWING.arm&&SWING.arm(base,h.swing,f))||M.mul(base,M.mul(M.tr(sd*(f?.39:.41),1.42,0),M.rx(ang)));
     mesh.box(m,-.1,-.5,-.1,.1,.06,.1,armC);mesh.box(m,-.09,-.68,-.09,.09,-.5,.09,skinC);
     if(right&&it==='sword'&&h.sword>=0){const c=hex(SWORDS[h.sword].col);mesh.box(m,-.03,-.66,-.1,.03,-.6,.06,[.3,.2,.12]);mesh.box(m,-.1,-.67,.06,.1,-.59,.1,[.2,.2,.2]);mesh.box(m,-.04,-.65,.1,.04,-.61,h.sword===0?1:.95,c);}
     else if(right&&it==='bow'&&h.bow>=0){const c=hex(BOWS[h.bow].col);mesh.box(m,-.5,-.66,-.03,.5,-.6,.03,c);mesh.box(m,-.5,-.635,-.16,.5,-.625,-.15,[.92,.92,.9]);}
@@ -1331,7 +1331,7 @@ function killZombie(z,reward,head,bow){
   z.dying=.35;z.hp=0;z.home.count=Math.max(0,z.home.count-1);puff(z.x,z.y+1,z.z,[.3,.62,.22],10);
   run(HOOK.kill,z,reward,head);
   if(reward&&z.t.k==='Z')S.zbKills=(S.zbKills||0)+1;
-  dropCoins(z.x,z.z,z.t.coins*(z.mul||1)*(reward?luck():1));
+  dropCoins(z.x,z.z,z.t.coins*(z.mul||1)*(reward?luck():1)*(z.coinDrop?z.coinDrop.f:1),z.coinDrop);   // z.coinDrop {f,col,cls}: bunte Münze (mods/schlag.js)
   if(!reward){if(!S.fenceHint&&!NET.remotes.length){S.fenceHint=true;toast('Der Zaun hat einen Zombie besiegt. Dafür gibt es keine XP, nur Münzen zum Aufsammeln.');}return;}
   SND.kill();S.kills++;if(head)S.headKills++;if(z.byBow)S.bowKills++;
   P.combo=P.comboT>0?P.combo+1:1;P.comboT=8;P.noHit++;S.maxCombo=Math.max(S.maxCombo,P.combo);S.maxNoHit=Math.max(S.maxNoHit,P.noHit);
@@ -1342,7 +1342,7 @@ function killZombie(z,reward,head,bow){
   miniProg('kills',1);miniProg('nohit',1);miniProg('combo',P.combo,true);
 }
 function trimDrops(){if(drops.length>90)drops.shift();}
-function dropCoins(x,z,n){if(!(n>0))return;for(const d of drops)if(!d.it&&Math.hypot(d.x-x,d.z-z)<1.2){d.c+=n;return;}drops.push({x,z,c:n,gy:Math.max(0,groundAt(x,z))});trimDrops();}
+function dropCoins(x,z,n,o){if(!(n>0))return;if(!o)for(const d of drops)if(!d.it&&!d.col&&Math.hypot(d.x-x,d.z-z)<1.2){d.c+=n;return;}const d={x,z,c:n,gy:Math.max(0,groundAt(x,z))};if(o){d.col=o.col;d.cls=o.cls;}drops.push(d);trimDrops();}
 function dropItem(x,z,it){const d={x:x+rnd(-.5,.5),z:z+rnd(-.5,.5),it};d.gy=Math.max(0,groundAt(d.x,d.z));drops.push(d);trimDrops();}
 function rollDrops(z){
   const L=luck()*MOD.drop,r=Math.random;
@@ -1514,7 +1514,7 @@ function travel(to){
   const from=S.world;loadWorld(to);placeAt(W.spawn);if(to===1)S.visited2=true;if(to===2)S.visited3=true;if(to===3)S.visited4=true;if(to===4)S.visited5=true;if(to===5)S.visited6=true;
   banner(W.name);toast(to>from&&W.hint?W.hint:'Willkommen in '+W.name+'.');SND.level();save();
 }
-function pickDrop(d){if(!d.it){const c=d.c*coinMul();addCoins(c);floatText(d.x,1.2,d.z,'+'+tr1(c)+' Münzen','gain');SND.coin();return true;}return takeItem(d.it,d.x,d.z);}
+function pickDrop(d){if(!d.it){const c=d.c*coinMul();addCoins(c);floatText(d.x,1.2,d.z,'+'+tr1(c)+' Münzen','gain'+(d.cls?' '+d.cls:''));SND.coin();return true;}return takeItem(d.it,d.x,d.z);}
 function pickCorpses(){
   for(let i=drops.length-1;i>=0;i--){const d=drops[i];if(d.fall>0||Math.hypot(d.x-P.x,d.z-P.z)>1.3||inLager(d.x,d.z)!==inLager(P.x,P.z))continue;
     if(!pickDrop(d))continue;
@@ -1546,6 +1546,8 @@ function interact(){
   if(it.use){try{it.use(it);}catch(e){console.error('Mod-Fehler',e);}return;}
   openShop(it.id==='shop'?'shop':it.id==='mine'?'mine':'travel');
 }
+/* Schwert-Schlag (21.12., mods/schlag.js): Reichweite r, Kegel cos, höchstens n Zombies; hand/arm: eigene Schlag-Bewegung (Ego-Sicht, Außenansicht) */
+const SWING={n:3,cos:.55,r:3.3,hand:null,arm:null};
 function attack(){
   if(P.laugh>0){try{if(G.shake)G.shake();}catch(e){}return;}   // Abschütteln (mods/calm.js)
   if(P.atkCd>0||P.exhaust>0)return;
@@ -1559,10 +1561,10 @@ function attack(){
   run(HOOK.attack,dmg);
   const ex=P.x,ey=P.y+1.7,ez=P.z,rx=fx*cp,ry=Math.sin(P.pitch),rz=fz*cp;
   const c=[];
-  for(const z of zombies){if(z.dying>0||z.dead)continue;const dx=z.x-P.x,dz=z.z-P.z,d=Math.hypot(dx,dz);if(d>3.3||Math.abs(z.y-P.y)>2.5)continue;if(d>.7&&(dx*fx+dz*fz)/d<.55)continue;if(losBlocked(P.x,P.z,z.x,z.z))continue;c.push([d,z]);}
+  for(const z of zombies){if(z.dying>0||z.dead)continue;const dx=z.x-P.x,dz=z.z-P.z,d=Math.hypot(dx,dz);if(d>SWING.r||Math.abs(z.y-P.y)>2.5)continue;if(d>.7&&(dx*fx+dz*fz)/d<SWING.cos)continue;if(losBlocked(P.x,P.z,z.x,z.z))continue;c.push([d,z]);}
   c.sort((a,b)=>a[0]-b[0]);if(P.miss>0)c.length=0;   // P.miss: Schläge gehen daneben (Pollen-Zombie, mods/weltzombies.js)
   let any=false;
-  for(const e of c.slice(0,3)){const z=e[1];if(z.block&&z.block(z)){any=true;continue;}   // z.block(z): Zombie pariert den Schlag
+  for(const e of c.slice(0,SWING.n)){const z=e[1];if(z.block&&z.block(z)){any=true;continue;}   // z.block(z): Zombie pariert den Schlag
     const zs=z.t.size||1,hx=z.x-ex,hy=z.y+1.76*zs-ey,hz=z.z-ez,t=hx*rx+hy*ry+hz*rz;
     const head=t>0&&Math.hypot(hx-rx*t,hy-ry*t,hz-rz*t)<.36*zs;
     const l=e[0]||1;z.kx+=(z.x-P.x)/l*8;z.kz+=(z.z-P.z)/l*8;
@@ -1704,7 +1706,7 @@ function buildDynamic(camYaw){
   /* Münzen und Gegenstände am Boden */
   for(const d of drops){dyn.oy=dynT.oy=d.gy||0;
     if(d.it&&HOOK.dropDraw.some(f=>f(d,dyn,dynT)))continue;
-    if(!d.it){const n=d.c>=100?3:d.c>=20?2:1,b=.04*Math.sin(time*4+d.x);for(let i=0;i<n;i++){const m=M.mul(M.tr(d.x+(i-(n-1)/2)*.28,.18+b+i*.05,d.z+(i%2)*.16),M.ry(time*2+i));dyn.box(m,-.14,-.14,-.03,.14,.14,.03,[.96,.77,.19]);dyn.box(m,-.07,-.07,-.04,.07,.07,.04,[.66,.48,0]);}}
+    if(!d.it){const n=d.c>=100?3:d.c>=20?2:1,b=.04*Math.sin(time*4+d.x);for(let i=0;i<n;i++){const m=M.mul(M.tr(d.x+(i-(n-1)/2)*.28,.18+b+i*.05,d.z+(i%2)*.16),M.ry(time*2+i));dyn.box(m,-.14,-.14,-.03,.14,.14,.03,d.col||[.96,.77,.19]);dyn.box(m,-.07,-.07,-.04,.07,.07,.04,d.col?[d.col[0]*.62,d.col[1]*.62,d.col[2]*.62]:[.66,.48,0]);}}
     else if(d.it.k==='food'){const y=(d.fall||0)+.2;dyn.box(M.mul(M.tr(d.x,y,d.z),M.ry(d.x*3)),-.16,-.16,-.16,.16,.16,.16,hex({brot:'#c9873a',steak:'#b5483c',obst:'#e0453c'}[d.it.id]||'#f4c430'));if(d.it.id==='obst')dyn.box(null,d.x-.02,y+.16,d.z-.02,d.x+.02,y+.25,d.z+.02,[.25,.6,.25]);}
     else if(d.it.k==='book'){const m=M.mul(M.tr(d.x,.5+.08*Math.sin(time*3),d.z),M.ry(time*1.5));dyn.box(m,-.2,-.26,-.06,.2,.26,.06,[.5,.25,.8]);dyn.box(m,-.21,-.06,-.07,.21,.06,.07,[.96,.77,.19]);dynT.box(null,d.x-.08,.9,d.z-.08,d.x+.08,18,d.z+.08,[.75,.5,1],.4);}
     else{const m=M.mul(M.tr(d.x,.4+.06*Math.sin(time*3),d.z),M.ry(time*1.5));dyn.box(m,-.2,-.2,-.2,.2,.2,.2,hex(AMATS[d.it.t-1][1]));dynT.box(null,d.x-.06,.8,d.z-.06,d.x+.06,10,d.z+.06,[.8,.9,1],.3);}
@@ -1744,8 +1746,9 @@ function buildHand(){
     hand.box(b,-.065,-.09,-.07,.065,.09,.05,hex(sk.hand));hand.box(b,-.075,-.7,-.03,.075,-.09,.12,sleeve);if(S.xmas)hand.box(b,-.08,-.19,-.035,.08,-.09,.125,cuff);
     run(HOOK.hand,hand,0,bob);return;
   }
-  let m=M.tr(.58,-.6+bob-a*.05,-1.15+a*.08);
-  m=M.mul(m,M.ry(.2+a*.6));m=M.mul(m,M.rx(-.62-a*1.05));m=M.mul(m,M.rz(-.1-a*.3));
+  let m=it==='sword'&&P.swing>0&&SWING.hand?SWING.hand(P.swing,bob):null;
+  if(!m){m=M.tr(.58,-.6+bob-a*.05,-1.15+a*.08);
+  m=M.mul(m,M.ry(.2+a*.6));m=M.mul(m,M.rx(-.62-a*1.05));m=M.mul(m,M.rz(-.1-a*.3));}
   hand.box(m,-.085,-.1,-.085,.085,.09,.085,hex(sk.hand));
   hand.box(m,-.1,-.75,-.1,.1,-.1,.1,sleeve);if(S.xmas)hand.box(m,-.108,-.22,-.108,.108,-.1,.108,cuff);
   if(it==='sword'&&S.disarmed){}
@@ -2202,7 +2205,7 @@ const G={TIMEK,ARROW_X,HOOK,MOD,P,M,Mesh,ZT,ZCOLS,ZFACES,WORLDS,WORLD_LV,FENCES,
   get S(){return S;},get W(){return W;},get LX(){return LX;},get state(){return state;},get time(){return time;},get zombies(){return zombies;},get spawners(){return spawners;},get drops(){return drops;},get solids(){return solids;},get fenceBoxes(){return fenceBoxes;},get parts(){return parts;},get camMode(){return camMode;},get touch(){return touchMode;},get resetT(){return resetT;},set resetT(v){if(v>0)resetT=v;},
   $,clamp,rnd,hash,hex,fmt,tr1,esc,tint,biped,santaHat,tileAt,groundAt,HIGH,losBlocked,inLager,onPath,LAGER_PATHS,LAGER_LAMPS,LAGER_KEEP,LAGER_OLD,LAGER_BIG,distBox,collide,
   toast,banner,floatText,puff,beep,noise,SND,addCoins,gainXp,xpNeed,maxHp,stamMax,strength,damage,bowDamage,armorHp,armorRed,luck,
-  hurtZombie,killZombie,spawnFree,damagePlayer,dropCoins,dropItem,giveFood,slotCount,useStam,drain,
+  SWING,hurtZombie,killZombie,spawnFree,damagePlayer,dropCoins,dropItem,giveFood,slotCount,useStam,drain,
   openShop,openInv,renderShop,setState,save,updateHud,buildStatic,travel,respawn,pickDrop,coinMul,mgCoinMul,xpMul,bagCap,
   matDef(id,name,col,t){MATDEF[id]={name,col,t:t||''};},mat(id,d){if(!S.mats)S.mats={};S.mats[id]=Math.max(0,(S.mats[id]||0)+(d||0));return S.mats[id];},matName(id){return(MATDEF[id]||{name:id}).name;},matCount(id){return(S.mats&&S.mats[id])||0;},
   row,price,btn,act,grp,swt,ic,pay,cp,sprite,foodIcon,swordIcon,bowIcon,armorItem,APIECES,BOOKS,arrowCount,hitSpawner,
