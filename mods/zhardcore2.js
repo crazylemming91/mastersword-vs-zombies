@@ -170,7 +170,7 @@ MVZ.mod('zhardcore2',function(G){
   function bandage(ctx,i){const st=ctx.s.h[i],X=ctx.X;if(!st||st.st!=='run')return;
     if(st.vb<=0){ctx.fx({k:'no',i,t:'Du hast keinen Verband. Such die weißen Rollen.'});return;}
     if(st.hp>=st.mx&&!st.bp.some(v=>v>0)){ctx.fx({k:'no',i,t:'Du bist ganz heil.'});return;}
-    st.vb--;st.hp=Math.min(st.mx,st.hp+K.CFG.BANDAGE.heal);for(let p=0;p<5;p++){st.bp[p]=Math.max(0,st.bp[p]-K.CFG.BANDAGE.all);X.rc[i][p]=0;}
+    st.vb--;st.hp=Math.min(st.mx,st.hp+K.CFG.BANDAGE.heal);for(let p=0;p<5;p++){st.bp[p]=Math.max(0,st.bp[p]-K.CFG.BANDAGE.all);X.rc[i][p]=0;}if(K.stopBleedHost)K.stopBleedHost(X.rc[i]);
     ctx.fx({k:'vb',i});}
   function zombies(ctx,dt){const s=ctx.s,X=ctx.X,cd=DK(CFG.ZCD),see=DK(CFG.SEE);
     const tg=[];for(const i of team(ctx)){if(s.h[i].st!=='run')continue;const q=hpos(ctx,i);if(q)tg.push({i,x:q.x,z:q.z,y:q.y,hid:chAt(q.x,q.z)==='v'});}
@@ -365,7 +365,9 @@ body.hc-hurt #ptOv{box-shadow:inset 0 0 70px rgba(255,210,60,.45)}
       const tm=team(ctx),live=tm.filter(i=>s.h[i].st==='run');
       /* Erholung, Übelkeits-Sperre */
       for(const i of tm){const st=s.h[i];if(st.st!=='run')continue;const up=K.recover(st.bp,X.rc[i],dt);for(const p of up)ctx.fx({k:'rec',i,p,lv:st.bp[p]});
-        if(X.ne[i]>0)X.ne[i]-=dt;}
+        if(X.ne[i]>0)X.ne[i]-=dt;
+        /* Bluten kostet Leben (neue Verletzungs-Tabelle 21.12., mods/zhardcore.js bleedHost) */
+        const bl=K.bleedHost?K.bleedHost(X.rc[i],dt):0;if(bl>0){st.hp=Math.max(0,st.hp-bl);if(st.hp<=0){st.st='dead';ctx.fx({k:'dead',i});checkEnd(ctx);}}}
       /* Schalter */
       const lp=[0,0,0];
       for(let n=0;n<3;n++){if(s.lv&1<<n){lp[n]=0;continue;}const l=LEVERS[n];let who=-1;for(const i of live){const q=hpos(ctx,i);if(q&&hyp(q.x-l.x,q.z-l.z)<1.6){who=i;break;}}

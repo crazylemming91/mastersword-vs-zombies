@@ -6,6 +6,11 @@
    - Lv 1.000 Pfeileblick (Taste 9, an/aus): alle 0,25 s 5.000 Schaden, 75 % Wund-Effekt 10 s (0,5 ♥ pro 0,00001 s = 50.000/s, rote Funken).
    - Lv 1.500 Boss rufen (Taste 0): ruft den Boss dieser Welt (Warnung 3 s). Abklingzeit 300 s (Vorschlag).
    - Lv 10.000 Tot (Taste ß): alle Spawner, Zombies und Bosse der Welt sind besiegt. Abklingzeit 60 s.
+     Tod-Update 21.12. (WUENSCHE.md Abschnitt 9, Foto 18749, Erfinder): geht nur mit mindestens 18 Zombies und 5 Spawnern in der Welt.
+     3 s Auflösung: alle Zombies und Spawner werden zu Staub, der Staub zieht zu einer Wolke zusammen, ein Blitz schlägt ins Mastersword.
+     Danach ist die Schärfe des Masterswords um 125 % höher und es schießt bei jedem Schlag Strahlen über die ganze Karte, aber nur auf Bosse.
+     Vorschlag (Vater wusste es nicht): die Ladung hält 60 s, Bosse sterben nicht mehr sofort, sie bekommen die Strahlen ab
+     (jeder Strahl so viel wie ein voller Schlag mit der höheren Schärfe). Ohne genug Zombies oder Spawner: klarer Satz, keine Abklingzeit.
    Sehr kleine Abstände (0,01 s, 0,00001 s) rechnen wir in Schaden pro Sekunde um und teilen ihn in 4 Treffer pro Sekunde,
    sonst würde das Spiel ruckeln. Werte des Erfinders stehen in CFG, eigene sind als Vorschlag markiert. Für Tests: G.shared.faehig */
 MVZ.mod('faehig',function(G){
@@ -20,7 +25,16 @@ MVZ.mod('faehig',function(G){
     bblick:{lv:400,dmg:1005,step:1/*Vorschlag: 1.005 einmal pro Sekunde*/,stunP:.35,stunT:5,elP:.15,elDps:1500/*15 pro 0,01 s*/,elT:5/*Vorschlag*/,burnP:.75,burnDps:25,burnT:10},
     pblick:{lv:1000,dmg:5000,step:.25,woundP:.75,woundT:10,woundDps:50000/*0,5 pro 0,00001 s*/},
     boss:{off:true/*Vater 9.12.: vorerst raus*/,lv:1500,cd:300/*Vorschlag*/,warn:3/*Vorschlag*/},
-    tot:{lv:10000,cd:60},
+    tot:{lv:10000,cd:60,
+      minZ:18,minS:5,            // Erfinder (21.12.): mindestens 18 Zombies und 5 Spawner
+      dur:3,                     // Erfinder: 3 s Auflösung
+      burst:.8,                  // Vorschlag: so lange zittern die Zombies, dann werden sie zu Staub
+      cloud:2.3,                 // Vorschlag: dann ist die Wolke fertig und der Blitz schlägt ein
+      sharp:1.25,                // Erfinder: Schärfe des Masterswords +125 %
+      loadT:60,                  // Vorschlag: so lange bleibt das Mastersword geladen
+      beamMul:1,beamSpeed:70,    // Vorschlag: Strahl = ein voller Schlag (mit Schärfe), fliegt 70 Blöcke pro Sekunde
+      dustMax:520,dustTouch:220  // Vorschlag: höchstens so viele Staub-Körner (Handy weniger)
+    },
     gaze:{range:16,rangeArrow:22/*Vorschlag*/,cos:.965},   // wie der Feuerblick im Kern
     tick:.25,                                               // Schaden über Zeit: 4 Treffer pro Sekunde
     bossStun:false                                          // Vorschlag: Bosse werden von Blicken nicht eingefroren oder gelähmt (Schaden bekommen sie)
@@ -141,26 +155,100 @@ MVZ.mod('faehig',function(G){
       if(!r){try{r=zombieBoss();}catch(e){err(e);}}
       if(!r)G.toast('Der Boss hat keinen Platz gefunden. Versuch es woanders.');}
   }
-  /* ---- Tot ---- */
+  /* ---- Tot (Tod-Update 21.12.) ---- */
+  const masterIdx=()=>{try{const h=G.shared.holy;if(h&&h.masterIdx)return h.masterIdx();return G.SWORDS.findIndex(s=>s.name==='Mastersword');}catch(e){return -1;}};
+  const masterIn=()=>{const S=G.S;return S.hot[S.sel]==='sword'&&!S.disarmed&&S.sword===masterIdx()&&S.sword>=0;};
+  const tot={run:null,load:0,beams:[],dust:[],bolt:0,cloud:null};
+  function totCount(){let z=0,s=0;for(const q of G.zombies)if(alive(q)&&!(q.ghostT>0))z++;for(const sp of G.spawners)if(!sp.dead)s++;return{z,s};}
   function useTot(){
+    const c=CFG.tot;
     if(BAD_WORLD.test(G.W.name||'')||(G.shared.arena&&G.shared.arena.active)){G.toast('Hier wirkt „Tot“ nicht.');return false;}
     const bf=G.shared.bossfilm;if(bf&&bf.busy){G.toast('Warte, bis der Film vorbei ist.');return false;}
-    let nz=0,ns=0,nb=0;
-    G.beep(70,1.2,'sawtooth',.09,-30);G.noise(.9,.2,500);
-    withCause('magie',()=>{
-      for(let pass=0;pass<3;pass++){   // manche Bosse wechseln erst die Phase: dann noch einmal
-        for(const z of G.zombies.slice()){if(!alive(z))continue;const b=isBoss(z);
-          G.hurtZombie(z,Math.max(z.hp,1)+1,true,false);if(!alive(z)){if(b)nb++;else nz++;}}
-        if(!G.zombies.some(alive))break;}
-    });
-    const dr=G.shared.dragon;if(dr&&dr.active&&dr.kill){try{if(dr.kill())nb++;}catch(e){err(e);}}
-    for(const sp of G.spawners.slice()){if(sp.dead)continue;try{G.hitSpawner(sp,Math.max(1,sp.hp)+1);ns++;}catch(e){err(e);}}
-    G.banner('Tot!');
-    G.toast((nz+nb)+(nz+nb===1?' Zombie':' Zombies')+(nb?' (davon '+nb+(nb===1?' Boss':' Bosse')+')':'')+' und '+ns+' Spawner besiegt.');
-    const d=D();d.tot++;
+    if(tot.run){G.toast('„Tot“ wirkt gerade schon.');return false;}
+    const n=totCount();
+    if(n.z<c.minZ||n.s<c.minS){G.toast('„Tot“ geht erst ab '+c.minZ+' Zombies und '+c.minS+' Spawnern. Gerade sind hier '+n.z+(n.z===1?' Zombie':' Zombies')+' und '+n.s+' Spawner.');G.SND.no();return false;}
+    const zs=G.zombies.filter(z=>alive(z)&&!isBoss(z)),sps=G.spawners.filter(s=>!s.dead);
+    for(const z of zs){z.frozen=Math.max(z.frozen||0,c.burst+.2);z._totFx=true;}
+    tot.run={t:0,zs,sps,burst:false,nz:0,ns:0,boss:G.zombies.filter(z=>alive(z)&&isBoss(z)).length};tot.dust.length=0;tot.bolt=0;
+    const fx=Math.sin(P.yaw),fz=-Math.cos(P.yaw);tot.cloud={x:P.x+fx*5,y:P.y+10,z:P.z+fz*5};
+    G.banner('Tot!');G.beep(70,1.2,'sawtooth',.09,-30);G.noise(.9,.2,500);
+    D().tot++;
     return true;
   }
-
+  /* Staub-Körner aus einem Zombie oder Spawner */
+  function dustFrom(x,y,z,h,w,cols,n){for(let i=0;i<n;i++){const c=cols[i%cols.length];
+    tot.dust.push({x0:x+(Math.random()-.5)*w,y0:y+Math.random()*h,z0:z+(Math.random()-.5)*w,a:Math.random()*6.283,r:.3+Math.random()*.9,d:Math.random()*.35,c:[c[0]*.8+.12,c[1]*.8+.1,c[2]*.8+.08],h:.05+Math.random()*.05});}}
+  function totBurst(){
+    const R=tot.run,c=CFG.tot;R.burst=true;
+    const cap=G.touch?c.dustTouch:c.dustMax,per=Math.max(2,Math.min(12,Math.floor(cap/Math.max(1,R.zs.length+R.sps.length))));
+    withCause('staub',()=>{for(const z of R.zs){if(!alive(z))continue;z.noCorpse=true;z.frozen=0;
+      const col=z.col||G.ZCOLS[z.t&&z.t.k]||G.ZCOLS.N,s=(z.t&&z.t.size)||1;
+      G.hurtZombie(z,Math.max(z.hp,1)+1,true,false);
+      if(!alive(z)){R.nz++;z.fxOwn=true;if(Math.abs(z.x-P.x)<70&&Math.abs(z.z-P.z)<70)dustFrom(z.x,z.y||0,z.z,2*s,.6*s,[col.head,col.body,col.leg,col.arm],per);}}});
+    for(const sp of R.sps){if(sp.dead)continue;const x=sp.x,z=sp.z;try{G.hitSpawner(sp,Math.max(1,sp.hp)+1);R.ns++;}catch(e){err(e);}
+      if(Math.abs(x-P.x)<70&&Math.abs(z-P.z)<70)dustFrom(x,0,z,1.6,1.4,[[.18,.16,.2],[.35,.3,.38],[.5,.2,.2]],per);}
+    G.noise(.6,.16,900);
+  }
+  function totTick(dt){
+    if(tot.load>0){tot.load=Math.max(0,tot.load-dt);if(tot.load===0)G.toast('Die Ladung des Masterswords ist vorbei.');}
+    const R=tot.run;if(!R)return;const c=CFG.tot;R.t+=dt;
+    if(!R.burst&&R.t>=c.burst)totBurst();
+    if(R.t>=c.cloud&&!tot.bolt){tot.bolt=.45;G.beep(1600,.25,'sawtooth',.06,-1400);G.noise(.4,.18,2600);}
+    if(R.t>=c.dur){tot.run=null;tot.dust.length=0;
+      tot.load=c.loadT;
+      G.banner('Das Mastersword ist geladen!');
+      G.toast(R.nz+(R.nz===1?' Zombie':' Zombies')+' und '+R.ns+' Spawner sind zu Staub geworden. '+(masterIdx()>=0&&G.S.ownS&&G.S.ownS.includes(masterIdx())?'Mastersword: Schärfe +125 %, Strahlen auf Bosse!':'Mit dem Mastersword bist du jetzt viel stärker.'));}
+  }
+  /* Geladenes Mastersword: mehr Schärfe, und jeder Schlag schickt Strahlen zu allen Bossen der Karte (sonst keine Strahlen) */
+  HOOK.attack.push(dmg=>{
+    if(!(tot.load>0)||!masterIn())return;
+    const c=CFG.tot,bs=G.zombies.filter(z=>alive(z)&&isBoss(z));if(!bs.length)return;
+    for(const b of bs){if(tot.beams.length>24)break;
+      tot.beams.push({x:P.x+Math.sin(P.yaw)*.7,y:P.y+1.5,z:P.z-Math.cos(P.yaw)*.7,tg:b,dmg:dmg*c.beamMul,life:6});}
+    G.beep(1250,.12,'sine',.05,-500);
+  });
+  function beamTick(dt){
+    for(let i=tot.beams.length-1;i>=0;i--){const b=tot.beams[i],z=b.tg;b.life-=dt;
+      if(!alive(z)||b.life<=0){tot.beams.splice(i,1);continue;}
+      const s=(z.t&&z.t.size)||1,tx=z.x,ty=(z.y||0)+1.2*s,tz=z.z,dx=tx-b.x,dy=ty-b.y,dz=tz-b.z,d=Math.hypot(dx,dy,dz),st=CFG.tot.beamSpeed*dt;
+      b.dx=dx/(d||1);b.dy=dy/(d||1);b.dz=dz/(d||1);
+      if(d<=st+.6*s){withCause('magie',()=>G.hurtZombie(z,b.dmg,true,false));G.puff(tx,ty,tz,[.6,.85,1],10);tot.beams.splice(i,1);continue;}
+      b.x+=b.dx*st;b.y+=b.dy*st;b.z+=b.dz*st;}
+  }
+  HOOK.update.push(dt=>{
+    if(tot.load>0&&masterIn())G.MOD.pDmg*=1+CFG.tot.sharp;
+    try{totTick(dt);beamTick(dt);}catch(e){err(e);}
+    if(tot.bolt>0)tot.bolt=Math.max(0,tot.bolt-dt);
+    if(tot.load>0&&masterIn()&&Math.random()<dt*5){const fx=Math.sin(P.yaw),fz=-Math.cos(P.yaw);G.parts.push({x:P.x+fx*.9+Math.cos(P.yaw)*.4,y:P.y+1.3+Math.random()*.6,z:P.z+fz*.9+Math.sin(P.yaw)*.4,vx:0,vy:1.5,vz:0,life:.3,c:Math.random()<.5?[1,.95,.5]:[.6,.85,1],s:.04});}
+  });
+  HOOK.world.push(()=>{if(tot.run){tot.run=null;tot.dust.length=0;}tot.beams.length=0;tot.bolt=0;});
+  HOOK.death.push(()=>{tot.load=0;tot.beams.length=0;});
+  HOOK.hud.push(st=>{if(tot.load>0)st.push('Mastersword geladen: Schärfe +125 % · '+Math.ceil(tot.load)+' s'+(masterIn()?'':' (nimm das Mastersword)'));});
+  function drawTot(dyn,dynT){
+    const R=tot.run;
+    if(R){const c=CFG.tot,t=R.t;
+      /* vor dem Zerfallen: zittern und grau werden */
+      if(!R.burst)for(const z of R.zs){if(!alive(z))continue;if(Math.random()<.25)G.puff(z.x+(Math.random()-.5)*.6,(z.y||0)+Math.random()*2,z.z+(Math.random()-.5)*.6,[.55,.55,.6],1);}
+      const C=tot.cloud;
+      if(R.burst){const u=t-c.burst,span=c.cloud-c.burst;
+        for(const q of tot.dust){const k=Math.max(0,Math.min(1,(u-q.d)/(span-q.d))),e=k*k*(3-2*k);
+          const sx=q.x0+Math.cos(q.a+u*2)*q.r*Math.min(1,u*3),sz=q.z0+Math.sin(q.a+u*2)*q.r*Math.min(1,u*3),sy=q.y0+Math.min(1,u*2)*.6;
+          const x=sx+(C.x+Math.cos(q.a)*1.6*q.r-sx)*e,y=sy+(C.y+Math.sin(q.a*3)*.5-sy)*e,z=sz+(C.z+Math.sin(q.a)*1.6*q.r-sz)*e,h=q.h,cc=[q.c[0]+(.32-q.c[0])*e,q.c[1]+(.3-q.c[1])*e,q.c[2]+(.36-q.c[2])*e];
+          dyn.box(null,x-h,y-h,z-h,x+h,y+h,z+h,cc);}}
+      /* die Wolke wächst */
+      const g=Math.max(0,Math.min(1,(t-c.burst)/(c.cloud-c.burst)));
+      if(g>0&&dynT)for(let i=0;i<7;i++){const a=i*0.9,r=(1+i%3*.6)*g,x=C.x+Math.cos(a)*r*1.4,z=C.z+Math.sin(a)*r,e=(.8+(i%2)*.5)*g;dynT.box(null,x-e*1.5,C.y-e*.6,z-e,x+e*1.5,C.y+e*.6,z+e,[.28,.27,.33],.75);}
+    }
+    /* Blitz von der Wolke in das Mastersword */
+    if(tot.bolt>0&&tot.cloud){const C=tot.cloud,fx=Math.sin(P.yaw),fz=-Math.cos(P.yaw),tx=P.x+fx*.9+Math.cos(P.yaw)*.45,ty=P.y+1.6,tz=P.z+fz*.9+Math.sin(P.yaw)*.45,n=10,al=tot.bolt/.45;
+      let px=C.x,py=C.y,pz=C.z;
+      for(let i=1;i<=n;i++){const k=i/n,nx=C.x+(tx-C.x)*k+(i<n?(Math.random()-.5)*1.2:0),ny=C.y+(ty-C.y)*k,nz=C.z+(tz-C.z)*k+(i<n?(Math.random()-.5)*1.2:0),m=Math.ceil(Math.hypot(nx-px,ny-py,nz-pz)/.3);
+        for(let j=0;j<m;j++){const u=j/m,x=px+(nx-px)*u,y=py+(ny-py)*u,z=pz+(nz-pz)*u,e=.06,gg=.18;dyn.box(null,x-e,y-e,z-e,x+e,y+e,z+e,[1,1,.8]);if(dynT)dynT.box(null,x-gg,y-gg,z-gg,x+gg,y+gg,z+gg,[1,.95,.4],.45*al);}
+        px=nx;py=ny;pz=nz;}}
+    /* Strahlen zu den Bossen (wie der Strahl des Masterswords in holy.js) */
+    for(const b of tot.beams){if(b.dx===undefined)continue;const m=M.mul(M.tr(b.x,b.y,b.z),M.mul(M.ry(Math.atan2(b.dx,b.dz)),M.rx(-Math.atan2(b.dy,Math.hypot(b.dx,b.dz)))));
+      dyn.box(m,-.09,-.09,-1.6,.09,.09,1.6,[.9,.97,1]);if(dynT){dynT.box(m,-.32,-.32,-2.4,.32,.32,2.4,[.45,.75,1],.45);}}
+  }
   /* ================= In die Leiste ================= */
   const ON=k=>()=>!!D().on[k];
   const LIST=[
@@ -221,6 +309,7 @@ body.touch.abMany #abil .ab .cd{font-size:12px}
       /* Gelähmt: kleine graue Kringel über dem Kopf */
       for(const z of aff){const st=z._fh;if(!st||!(st.noAtk>0)||!alive(z))continue;const s=(z.t&&z.t.size)||1,y=z.y+2.35*s;
         for(let i=0;i<3;i++){const q=G.time*3+i*2.094,x=z.x+Math.cos(q)*.3*s,zz=z.z+Math.sin(q)*.3*s,e=.06;dynT.box(null,x-e,y-e,zz-e,x+e,y+e,zz+e,[.85,.85,.95],.9);}}
+      drawTot(dyn,dynT);
     }catch(e){err(e);}
   });
 
@@ -231,5 +320,5 @@ body.touch.abMany #abil .ab .cd{font-size:12px}
 
   G.shared.faehig={CFG,LIST,data:D,idx,looked,dot,stun,get aff(){return aff;},get callT(){return callT;},fx:{zaps,arrows,bolts},
     use(id){const i=idx(id);if(i>=0)G.P.acd[i]=0;const a=ABIL[i];if(!a)return false;const r=a.use(i);if(r&&a.cd)G.P.acd[i]=a.cd;return r;},
-    setOn(id,v){D().on[id]=v!==false;},bossCaller,zombieBoss,bossAlive};
+    setOn(id,v){D().on[id]=v!==false;},bossCaller,zombieBoss,bossAlive,tot,totCount,masterIdx,masterIn};
 });
