@@ -2,7 +2,7 @@
    - Zwei Schläge zum Auswählen (Inventar, Reiter „Schwerter“; Taste N; Handy-Knopf rechts über „Schlag“):
        Halbkreisschlag: ×1,25 Schaden, ×0,75 Schlag-Tempo, trifft bis zu 5 Zombies in einer Reihe oder im Halbkreis vor dir   (Erfinder)
        Normalo: alles wie bisher                                                                                         (Erfinder)
-   - Neue Schlag-Bewegung in 4 Teilen: 1 waagrecht, 2 schräg hoch, 3 schräg runter, 4 senkrecht, dann von vorn (Erfinder).
+   - Schlag-Bewegung: verschiedene Schläge im Wechsel (Erfinder: waagrecht, schräg hoch, schräg runter, senkrecht; 22.12. dazu Rückhand, Stich und Faust-Schläge, auch in der Hardcore-Welt).
      Ego-Sicht und Außenansicht (Kern: G.SWING.hand / G.SWING.arm). Der Halbkreisschlag ist immer ein weiter waagrechter Schwung mit Bogen-Spur (Vorschlag).
    - Schaden als Zahl über dem Zombie und „82/100“-Leben-Balken: gibt es schon im Kern (floatText „−18 ♥“, Namensschilder #ztags).
    - Zombie mit dem Schwert besiegt: großer Stern und Schwert-Blitz (Erfinder). todfx.js zeigt dazu weiter sein Umfallen mit kleinen Kreisel-Sternchen;
@@ -57,10 +57,30 @@ MVZ.mod('schlag',function(G){
     if(on){MOD.pDmg*=CFG.HALB.dmg;MOD.atkSpeed*=CFG.HALB.spd;}
   });
 
-  /* ================= Schlag-Bewegung (4 Teile) ================= */
-  let phase=-1,kind=0,swingT=-1;   // kind 0..3 = waagrecht, schräg hoch, schräg runter, senkrecht; 4 = Halbkreis
+  /* ================= Schlag-Bewegung: verschiedene Schläge im Wechsel =================
+     22.12. (Vater: „einseitig schlagen sieht langweilig aus“): Die Schläge wechseln sich ab, auch in der Hardcore-Welt.
+     Arten: 0 waagrecht von rechts, 1 schräg hoch, 2 schräg runter, 3 senkrecht von oben, 4 Halbkreis, 5 Rückhand von links, 6 Stich nach vorn,
+            7 Faust gerade, 8 Faust Haken, 9 Faust von unten.
+     Reihenfolge je Waffe (Vorschlag; Schwert: die 4 Teile des Erfinders plus Rückhand und Stich). */
+  const SEQ={
+    sword:[0,5,1,2,3,6],       // waagrecht, Rückhand, schräg hoch, schräg runter, senkrecht, Stich
+    messer:[0,5,6,2],          // kurz und schnell: hin, her, Stich, schräg
+    stick:[0,5,3,1],
+    axt:[3,0,5,2],             // Axt: gern von oben
+    speer:[6,0,6,5],           // Speer: vor allem stechen
+    hand:[7,8,7,9]             // Faust: gerade, Haken, gerade, von unten
+  };
+  const WPN={hcw_messer:'messer',hcw_stick:'stick',hcw_axt:'axt',hcw_speer:'speer',hcw_hand:'hand'};
+  const curIt=()=>{try{return G.S.hot[G.S.sel];}catch(e){return null;}};
+  const wpOf=it=>it==='sword'?'sword':WPN[it]||null;
+  let phase=-1,kind=0,swingT=-1,seqKey='',lastSw=0;   // phase = Stelle in der Reihenfolge
+  function pick(w){if(w!==seqKey){seqKey=w;phase=-1;}const q=SEQ[w]||SEQ.sword;phase=(phase+1)%q.length;kind=q[phase];return kind;}
   HOOK.attack.push(()=>{if(!swordIn())return;swingT=G.time;
-    if(halb()&&!inHC()){kind=4;arc.t=0;arc.yaw=P.yaw;arc.on=true;}else{phase=(phase+1)%4;kind=phase;}});
+    if(halb()&&!inHC()){kind=4;arc.t=0;arc.yaw=P.yaw;arc.on=true;}else pick('sword');});
+  /* Hardcore-Waffen: neuer Schwung erkannt, wenn P.swing neu beginnt */
+  HOOK.update.push(()=>{try{const s=P.swing||0,it=curIt(),w=wpOf(it);
+    if(s>0&&(lastSw===0||s<lastSw)&&w&&w!=='sword')pick(w);lastSw=s;}catch(e){err(e);}});
+  if(SW)SW.any=it=>!!WPN[it];
   const sm=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
   const lerpM=(a,b,w)=>{const o=new Array(16);for(let i=0;i<16;i++)o[i]=a[i]+(b[i]-a[i])*w;return o;};
   const env=p=>p<.14?p/.14:p>.8?Math.max(0,(1-p)/.2):1;
@@ -68,14 +88,23 @@ MVZ.mod('schlag',function(G){
   function sweepHand(k,bob){
     if(kind===3){/* senkrecht: von oben nach unten */
       return M.mul(M.tr(.32,-.18-.5*k+bob,-1.02+.1*k),M.rx(.45-2.3*k));}
-    const w=kind===4?1.55:1.1,tilt=kind===1?-.5:kind===2?.5:0,hx=(kind===4?.62:.45)-(kind===4?1.24:.9)*k,th=-w+2*w*k;
+    if(kind===6){/* Stich: schnell nach vorn */const e=Math.min(1,k*1.7);
+      return M.mul(M.mul(M.tr(.36-.12*e,-.5+bob,-.86-.55*e),M.ry(.1)),M.rx(-1.3));}
+    if(kind===7){/* Faust gerade */const e=Math.min(1,k*1.6);return M.mul(M.tr(.36-.22*e,-.44+bob,-.86-.42*e),M.rx(-1.5));}
+    if(kind===8){/* Faust Haken von rechts */return M.mul(M.mul(M.tr(.62-.55*k,-.44+bob,-.98-.12*k),M.ry(.95-1.4*k)),M.rx(-1.45));}
+    if(kind===9){/* Faust von unten */return M.mul(M.tr(.3-.08*k,-.82+.5*k+bob,-.96-.1*k),M.rx(-.9-.85*k));}
+    const back=kind===5,w=kind===4?1.55:1.1,tilt=kind===1?-.5:kind===2?.5:back?.22:0,
+      hx=back?(-.45+.9*k):(kind===4?.62:.45)-(kind===4?1.24:.9)*k,th=back?(w-2*w*k):(-w+2*w*k);
     return M.mul(M.mul(M.mul(M.tr(.08,-.42+bob,-.98),M.rz(tilt)),M.tr(hx,0,0)),M.mul(M.ry(th),M.rx(-1.42)));
   }
   function handFn(p,bob){try{const k=sm(Math.min(1,p/.8)),w=env(p);return lerpM(restHand(bob),sweepHand(k,bob),w);}catch(e){err(e);return null;}}
   function armFn(base,p,fem){try{
     const k=sm(Math.min(1,p/.8)),sh=M.mul(base,M.tr(-(fem?.39:.41),1.42,0));
     if(kind===3)return M.mul(sh,M.rx(-3+2.55*k));   // senkrecht: Arm von oben nach vorn unten
-    const w=kind===4?1.6:1.15,tilt=kind===1?.5:kind===2?-.5:0,th=-w+2*w*k;
+    if(kind===6)return M.mul(sh,M.rx(-.9-.7*Math.min(1,k*1.7)));   // Stich
+    if(kind===7)return M.mul(sh,M.rx(-.5-1.1*Math.min(1,k*1.6)));  // Faust gerade
+    if(kind===9)return M.mul(sh,M.rx(-.2-2.3*k));                  // Faust von unten
+    const back=kind===5,w=kind===4?1.6:kind===8?.75:1.15,tilt=kind===1?.5:kind===2?-.5:back?-.22:0,th=back?(w-2*w*k):(-w+2*w*k);
     return M.mul(M.mul(sh,M.rz(tilt)),M.mul(M.ry(th),M.mul(M.rx(-1.5),M.ry(Math.PI/2))));
   }catch(e){err(e);return null;}}
   if(SW){SW.hand=handFn;SW.arm=armFn;}
@@ -149,10 +178,10 @@ body.touch.hcw-on #touch #tSchlag{display:none}
   let sig='';
   HOOK.hud.push(()=>{const h=halb(),s=(h?1:0)+'|'+(swordIn()?1:0);if(s===sig)return;sig=s;
     tb.innerHTML=h?'Halb-<br>kreis':'Nor-<br>malo';tb.classList.toggle('halb',h);document.body.classList.toggle('schlag-sw',swordIn());});
-  HOOK.start.push(()=>{sig='';phase=-1;const d=D();
+  HOOK.start.push(()=>{sig='';phase=-1;seqKey='';const d=D();
     if(!d.hint&&G.S.level>=2){d.hint=true;setTimeout(()=>{try{if(G.state==='play')G.toast('Neu: Halbkreisschlag! Wähle ihn im Inventar bei den Schwertern oder mit N.');}catch(e){}},9000);}});
 
   /* ================= Für Tests ================= */
-  G.shared.schlag={CFG,PSUM,MEAN,data:D,setMode,toggle,pickCoin,coinF,get mode(){return D().mode;},get phase(){return phase;},get kind(){return kind;},get fx(){return fx;},arc,
+  G.shared.schlag={CFG,PSUM,MEAN,data:D,setMode,toggle,pickCoin,coinF,get mode(){return D().mode;},get phase(){return phase;},get kind(){return kind;},SEQ,pick,get fx(){return fx;},arc,
     handFn,armFn};
 });
