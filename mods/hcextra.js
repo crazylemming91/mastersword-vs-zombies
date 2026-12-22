@@ -55,6 +55,7 @@ MVZ.mod('hcextra',function(G){
     HEAT:1.8,HEAT_IDLE:.03,        // Hitze: Wasser geht 1,8-mal so schnell weg, im Stehen 0,03 % pro Sekunde
     /* 7. Letzte Chance */
     CRAWL:{t:20,speed:.22,eye:-1.05},
+    LEAVE:{r:14,speed:1.1,grace:3},       // Vorschlag (Vater 22.12.): wer am Boden liegt, den lassen die Zombies in Ruhe. Sie gehen bis 14 Blöcke weg, nach dem Aufstehen noch 3 s Ruhe
     /* 8. Rekord-Tafel */
     RUNS:5                         // so viele letzte Läufe zeigt die Tafel
   };
@@ -364,7 +365,7 @@ body.touch #hxBox .ch{gap:3px;margin-bottom:4px}body.touch #hxBox .ch span{paddi
     if(md>.3){mx/=md;mz/=md;const v=z.speed*G.MOD.zSpeed*sp;z.x+=mx*v*dt;z.z+=mz*v*dt;z.walk+=dt*v*2.6;
       let d=Math.atan2(mx,mz)-z.yaw;while(d>Math.PI)d-=6.283;while(d<-Math.PI)d+=6.283;z.yaw+=clamp(d,-7*dt,7*dt);G.collide(z,.4,true);}
     const seeR=(sneak?CFG.SEE_SNEAK:CFG.SEE)*(crawlT>0?.6:1);
-    if(dist<seeR&&G.state==='play'&&!G.losBlocked(z.x,z.z,P.x,P.z))alert(z);
+    if(dist<seeR&&G.state==='play'&&!meDown()&&!(downGrace>0)&&!G.losBlocked(z.x,z.z,P.x,P.z))alert(z);
   }
   HOOK.zombie.push((z,dt,sees,dist)=>{
     if(!inW()||!HC.isHc(z)||z.net)return;
@@ -377,6 +378,30 @@ body.touch #hxBox .ch{gap:3px;margin-bottom:4px}body.touch #hxBox .ch span{paddi
         if(hyp(P.x-f.x,P.z-f.z)<S-.2&&d<S+2.5){z.wind=0;z.atkCd=Math.max(z.atkCd||0,.5);}}}
     z._ox=z.x;z._oz=z.z;
   });
+  /* Am Boden (Letzte Chance oder hingefallen): Zombies lassen dich in Ruhe und gehen weg (Wunsch Vater 22.12.).
+     Auch für Mitspieler, die am Boden liegen (der Gastgeber rechnet die Zombies, Stand aus hcmp). */
+  let downGrace=0;
+  function meDown(){try{const K=SH.koerper;return crawlT>0||!!(K&&K.E&&(K.E.fall>0||K.E.trip>0));}catch(e){return crawlT>0;}}
+  function downSpots(){const o=[];if(meDown()||downGrace>0)o.push([P.x,P.z]);
+    try{const m=SH.hcmp;if(m&&m.downMates)for(const r of m.downMates())if(r&&r.x!=null)o.push([r.x,r.z]);}catch(e){}return o;}
+  let spots=[];
+  HOOK.update.push(dt=>{if(!inW()){downGrace=0;spots=[];return;}if(meDown())downGrace=CFG.LEAVE.grace;else if(downGrace>0)downGrace-=dt;spots=downSpots();});
+  const leaveZ=(z,dt)=>{
+    if(!inW()||!HC.isHc(z)||z.net||!spots.length)return;
+    const L=CFG.LEAVE;
+    for(const sp of spots){let dx=z.x-sp[0],dz=z.z-sp[1],d=hyp(dx,dz);if(d>=L.r)continue;if(d<.01){dx=1;dz=0;d=1;}
+      /* den Schritt des Kerns zurücknehmen und vom Liegenden weggehen */
+      if(z._dnx!==undefined&&hyp(z.x-z._dnx,z.z-z._dnz)<1.2){z.x=z._dnx;z.z=z._dnz;}
+      const v=z.speed*G.MOD.zSpeed*L.speed,bx=z.x,bz=z.z;let ux=dx/d,uz=dz/d;
+      for(const tr of[0,1.2,-1.2,2]){const c=Math.cos(tr),sn=Math.sin(tr),vx=ux*c-uz*sn,vz=ux*sn+uz*c;   // an einer Wand: schräg ausweichen
+        z.x=bx+vx*v*dt;z.z=bz+vz*v*dt;G.collide(z,.4,true);if(hyp(z.x-bx,z.z-bz)>v*dt*.4){ux=vx;uz=vz;break;}}
+      z.walk+=dt*v*2.6;z.yaw=Math.atan2(ux,uz);
+      z.wind=0;z.aggro=false;z._al=false;z._nt=null;z.atkCd=Math.max(z.atkCd||0,.6);
+      z._wx=sp[0]+dx/d*(L.r+4);z._wz=sp[1]+dz/d*(L.r+4);z._wt=3;}   // beim Herumwandern auch weg vom Liegenden
+    z._dnx=z.x;z._dnz=z.z;z._ox=z.x;z._oz=z.z;
+  };
+  /* als letzter Zombie-Haken laufen, damit kein anderer Mod den Zombie wieder heranschiebt */
+  HOOK.update.push(()=>{const H=HOOK.zombie,i=H.indexOf(leaveZ);if(i!==H.length-1){if(i>=0)H.splice(i,1);H.push(leaveZ);}});
   HOOK.hurt.push(z=>{if(!inW()||!HC.isHc(z)||z.net)return;if(calmable(z))alert(z);if(!trapHit&&z._hcW&&z._hcW!=='sonne')noise(z.x,z.z,2);});   // Kampf ist mittel laut
 
   /* ================= Fallen ================= */
@@ -596,5 +621,5 @@ body.touch #hxRow .tx{flex:0 0 auto;font-size:10.5px;white-space:nowrap;backgrou
   /* ================= Für Tests ================= */
   G.shared.hcextra={addPack(f){PACKX.push(f);},addFire(f){FIREX.push(f);},makeSick,nearFire,   // Haken für mods/hcmehr2.js
     CFG,PAGES,PAGE_OF,STONES,HERBS,BUSH,BOARD,X,data:D,build,act,cook,gather,noise,level,setWx,best,openPack,openDiary,openRec,closeBox,toggleSneak,placeOk,
-    get boxOpen(){return bxOpen;},get sneak(){return sneak;},set sneak(v){toggleSneak(v);},get crawl(){return crawlT;},set crawl(v){crawlT=+v||0;},get loud(){return lvNow;},get fires(){return FIRES;}};
+    get boxOpen(){return bxOpen;},get sneak(){return sneak;},set sneak(v){toggleSneak(v);},get crawl(){return crawlT;},meDown,get downGrace(){return downGrace;},set crawl(v){crawlT=+v||0;},get loud(){return lvNow;},get fires(){return FIRES;}};
 });
