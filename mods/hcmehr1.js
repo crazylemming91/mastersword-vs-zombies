@@ -210,7 +210,8 @@ MVZ.mod('hcmehr1',function(G){
     if(!P.sit||!P.sit.hm1){wake('');return;}                       // Laufen oder Springen weckt
     if(HC.isDay){wake('morgen');return;}
     if(P.hurt>.3){wake('hit');return;}
-    const add=dt*(CFG.SLEEP.x-1);r.t=Math.min(CYC(),r.t+add);   // den Tageswechsel macht hcwelt.js im nächsten Bild
+    let hk=null;try{hk=SH.hcmp&&SH.hcmp.sleepK?SH.hcmp.sleepK():null;}catch(e){err(e);}   /* hcmp: im gemeinsamen Lauf nur, wenn alle im Bett liegen */
+    const add=dt*(CFG.SLEEP.x-1)*(hk?hk.k:1);if(!(hk&&hk.noTime))r.t=Math.min(CYC(),r.t+add);   // den Tageswechsel macht hcwelt.js im nächsten Bild
     const MX=HC.CFG.MAX;r.stam=Math.min(MX.stam,r.stam+CFG.SLEEP.stam*dt);
     r.water=Math.max(0,r.water-CFG.SLEEP.water*add);r.food=Math.max(0,r.food-CFG.SLEEP.food*add);
   }
@@ -374,6 +375,7 @@ body.touch #hm1Sleep{font-size:13px}body.touch #hm1Sleep .z{font-size:28px}body.
       L.push(['','<span class="ar" style="transform:rotate('+deg+'deg)">▲</span>'+(best.k==='blut'?'Rote Kiste':'Kiste')+(best.st===0?' (fällt)':'')+': <b>'+Math.round(bd)+' m</b>',true]);}
     if(h.radio.msg&&h.radio.msg.heard)L.push(['',tc?'Funk: Kiste morgen früh':'Funk: Kiste kommt morgen früh, '+h.radio.msg.where]);
     else if(h.radio.neu)L.push(['',tc?'Funkgerät piept':'Das Funkgerät im Haus piept']);
+    try{const M=SH.hcmp;if(M&&M.chipLines)for(const l of M.chipLines()||[])L.push(l);}catch(e){err(e);}   /* hcmp: Freund am Boden, Rucksack holen */
     const sig=L.map(l=>l[0]+l[1]).join('|');
     if(sig!==chipSig){chipSig=sig;chipEl.innerHTML=L.map(l=>'<div class="'+l[0]+'">'+(l[2]?l[1]:G.esc(l[1]))+'</div>').join('');}
     const on=L.length>0;if(on!==chipOn){chipOn=on;chipEl.style.display=on?'flex':'none';}
@@ -471,7 +473,7 @@ body.touch #hm1Sleep{font-size:13px}body.touch #hm1Sleep .z{font-size:28px}body.
   });
 
   /* ================= Für Tests ================= */
-  G.shared.hcmehr1={CFG,OP:OPI,BED,RADIO,X:X1,nail,sleep,wake,sleepWhy,listen,newMsg,dropCrate,openCrate,isBlood,full,prCount,
+  G.shared.hcmehr1={CFG,OP:OPI,BED,RADIO,X:X1,nail,sleep,wake,sleepWhy,listen,newMsg,dropCrate,openCrate,isBlood,full,prCount,syncCrateIt,syncDoor,   /* hcmp: syncCrateIt, syncDoor */
     get prints(){return PR;},get sleeping(){return sleeping;},get door(){return doorS;},get chip(){return chipEl;},get sleepEl(){return sleepEl;},
     get crateIt(){return IT.crates;}};
 });

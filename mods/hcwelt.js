@@ -162,7 +162,7 @@ MVZ.mod('hcwelt',function(G){
   const R=()=>D().run;
   const castleWon=()=>{try{const m=G.S.mods;if(m&&m.castle&&m.castle.won)return true;const c=SH.castle;return !!(c&&c.won);}catch(e){return false;}};
   let test=false;                         // Test-Schalter: Sperre aus
-  const unlocked=()=>test||castleWon()||!!D().invited&&castleWon();
+  const unlocked=()=>test||castleWon()||!!D().invited&&castleWon()||(()=>{try{return !!(api.mpPass&&api.mpPass());}catch(e){return false;}})();   /* hcmp: Mitspieler dürfen mit in den gemeinsamen Lauf */
 
   /* ================= Zustand ================= */
   let leaving=false,quick=false,bright=false,farView=false,myHit=false,bowT=0,drinkCd=0,hudT=0,spawnT=3,forestT=4,checkT=0,lastPhase=-1,warnT=0;
@@ -371,6 +371,7 @@ MVZ.mod('hcwelt',function(G){
      die Höhle fängt von vorn an. Du wachst im Haus auf. Im Abenteuer geht nichts verloren. */
   function die(){
     const d=D(),r=R(),day=r.day;
+    try{if(api.altDie&&api.altDie(r))return;}catch(e){err(e);}   /* hcmp: normaler Modus (Rucksack holen) und gemeinsamer Lauf */
     try{if(api.onDie)api.onDie(r);}catch(e){err(e);}   // Haken für mods/hcextra.js (Rekord-Tafel)
     d.deaths=(d.deaths||0)+1;if(d.bestDay<day)d.bestDay=day;
     d.run=newRun();
@@ -638,7 +639,7 @@ body.touch #hcwBox .sh div{padding:3px 6px;gap:6px}body.touch #hcwBox .sh div sm
   function sun(dt){
     const day=dayness()>.5;
     for(const z of G.zombies){if(!alive(z)||!isHc(z)||z.net)continue;
-      if(!day||inForest(z.x,z.z)||inCave(z.x,z.z)||inHouse(z.x,z.z)||z.hcBoss){z.sunT=0;continue;}
+      if(!day||inForest(z.x,z.z)||inCave(z.x,z.z)||inHouse(z.x,z.z)||z.hcBoss||(api.shade&&api.shade(z.x,z.z))){z.sunT=0;continue;}   /* hcmehr3: api.shade = dunkle Gebäude */
       if(Math.random()<dt*9)G.parts.push({x:z.x+rnd(-.3,.3),y:z.y+rnd(.4,1.9),z:z.z+rnd(-.3,.3),vx:0,vy:rnd(1.5,3),vz:0,life:.4,c:[1,.45+Math.random()*.4,.1],s:.08});
       z.sunT=(z.sunT||0)+dt;if(z.sunT>=1){z.sunT-=1;if(!guestHere())hitZ(z,Math.ceil(z.max*CFG.SUN),'sonne',false,true);}}
   }
@@ -818,7 +819,7 @@ body.touch #hcwP .go{display:none}
     /* Gebüsch und Gras */
     for(const b of BUSHES){const [x,z]=b;m.box(null,x-.9,0,z-.7,x+.9,.9,z+.7,C.bush);m.box(null,x-.5,.5,z-.9,x+.6,1.15,z+.5,C.bush2);m.box(null,x+.2,0,z-.2,x+1.3,.7,z+.9,C.bush2);}
     const hs=(a,b)=>{const v=Math.sin(a*12.9898+b*78.233)*43758.5453;return v-Math.floor(v);};
-    for(let i=0;i<340;i++){const x=2+hs(i,1)*124,z=2+hs(i,2)*76;const t=G.tileAt(x,z);if((t!=='G'&&t!=='F')||onRoad(x,z)||inHouse(x,z)||inShop(x,z))continue;
+    for(let i=0;i<340;i++){const x=2+hs(i,1)*124,z=2+hs(i,2)*76;const t=G.tileAt(x,z);if((t!=='G'&&t!=='F')||onRoad(x,z)||inHouse(x,z)||inShop(x,z)||(api.shade&&api.shade(x,z)))continue;   /* hcmehr3: kein Gras in den Gebäuden */
       const h=.35+hs(i,3)*.4,c=t==='F'?[.22,.4,.2]:C.grass;m.box(null,x-.04,0,z-.04,x+.04,h,z+.04,c);m.box(null,x+.08,0,z+.02,x+.14,h*.75,z+.08,c);m.box(null,x-.14,0,z+.05,x-.08,h*.8,z+.11,c);}
     /* Schilf an den Teichen */
     for(const p of[[4,32,12,40],[4,48,12,56]])for(let i=0;i<10;i++){const x=p[0]-.3+hs(i,p[1])*(p[2]-p[0]+.6),z=i%2?p[1]-.35:p[3]+.35;m.box(null,x-.04,0,z-.04,x+.04,1.1+hs(i,9)*.5,z+.04,[.5,.62,.3]);}

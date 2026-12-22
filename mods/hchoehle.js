@@ -77,10 +77,11 @@ MVZ.mod('hchoehle',function(G){
     if(!c.eg)c.eg={dead:[],guard:0,open:0};if(!c.ug1)c.ug1={dead:[],open:0};if(!c.ug2)c.ug2={dead:[]};if(!c.ug3)c.ug3={boss:0};
     for(const k of['eg','ug1','ug2'])if(!Array.isArray(c[k].dead))c[k].dead=[];return c;}
   const guest=()=>HC.guestHere();
-  const cageOpen=()=>guest()||!!C().eg.open;
-  const egStairs=()=>guest()||!!C().eg.guard;
-  const ug1Open=()=>guest()||!!C().ug1.open;
-  const bossDead=()=>guest()||C().ug3.boss>0;
+  const gOpen=()=>guest()&&!(SH.hcmp&&SH.hcmp.caveSynced&&SH.hcmp.caveSynced());   /* hcmp: im gemeinsamen Lauf kommt der Höhlen-Stand vom Gastgeber */
+  const cageOpen=()=>gOpen()||!!C().eg.open;
+  const egStairs=()=>gOpen()||!!C().eg.guard;
+  const ug1Open=()=>gOpen()||!!C().ug1.open;
+  const bossDead=()=>gOpen()||C().ug3.boss>0;
   const tpOpen=()=>!CFG.TP_NEEDS_BOSS||bossDead();
   const leftOf=k=>FL[k].zs.filter((_,i)=>!C()[k].dead[i]).length;
   let activeF=null,gs={},gateSig='',heatT=0,chkT=0;

@@ -94,7 +94,7 @@ MVZ.mod('hcextra',function(G){
   const remotes=()=>!!(G.NET&&G.NET.remotes&&G.NET.remotes.length);
   const guest=()=>{try{return HC.guestHere();}catch(e){return false;}};
   const inShop=(x,z)=>{const s=HC.SHOP;return x>s.x0&&x<s.x1&&z>s.z0&&z<s.z1;};
-  const outside=()=>!HC.inCave(P.x,P.z)&&!HC.inHouse(P.x,P.z)&&!inShop(P.x,P.z);
+  const outside=()=>!HC.inCave(P.x,P.z)&&!HC.inHouse(P.x,P.z)&&!inShop(P.x,P.z)&&!(HC.shade&&HC.shade(P.x,P.z));   /* hcmehr3: HC.shade = unter Dach in den verlassenen Orten */
   const runIn=()=>!!(G.keys.ShiftLeft||G.keys.ShiftRight||(MVZ.joy&&MVZ.joy.run));
   const today=()=>{const t=new Date();return t.getDate()+'.'+(t.getMonth()+1)+'.'+t.getFullYear();};
   const mmss=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
@@ -288,7 +288,8 @@ body.touch #hxBox .ch{gap:3px;margin-bottom:4px}body.touch #hxBox .ch span{paddi
   function vRec(A){const d=D(),r=HC.data().run||HC.newRun(),b=best();
     let h='<p>Jetzt: <span class="big">Tag '+r.day+'</span> &nbsp; Bester Lauf: <span class="big">'+tage(b.day)+'</span>'+(b.date?' <small>('+G.esc(b.date)+')</small>':'')+'</p>';
     h+='<p>Zombies in diesem Lauf: '+(r.kills|0)+' · Tode bisher: '+(HC.data().deaths|0)+'</p>';
-    if(d.runs.length){h+='<div class="gp">LETZTE LÄUFE</div><table>';for(const e of d.runs)h+='<tr><td>'+G.esc(e.date||'')+'</td><td>'+tage(e.day|0)+'</td><td>'+(e.kills|0)+' Zombies</td></tr>';h+='</table>';}
+    try{const M=SH.hcmp;if(M&&M.recHtml)h+=M.recHtml()||'';}catch(e){err(e);}   /* hcmp: Spielart, Tode im Lauf, Ein-Leben-Rekord */
+    if(d.runs.length){h+='<div class="gp">LETZTE LÄUFE</div><table>';for(const e of d.runs)h+='<tr><td>'+G.esc(e.date||'')+'</td><td>'+tage(e.day|0)+'</td><td>'+(e.kills|0)+' Zombies'+(e.one?' · Ein Leben':'')+'</td></tr>';h+='</table>';}
     else h+='<p><small>Noch keine Läufe zu Ende. Wie viele Tage schaffst du?</small></p>';
     return{title:'Rekord-Tafel',html:h,foot:A('Fertig',null,{close:true})};}
   function openRec(){if(bxOpen){view=vRec;bxMsg='';return true;}return open(vRec);}

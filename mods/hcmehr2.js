@@ -126,6 +126,7 @@ body.touch #hm2Box .grid{display:grid;grid-template-columns:1fr 1fr;gap:0 6px}bo
 body.touch .hm2Md{width:24px;height:24px;font-size:11px;border-width:2px}body.touch #hm2Box .st{font-size:10px}body.touch #hm2Box .hint{display:none}
 `);
   let bx=null,bxOpen=false,bxFrom=false,acts=[],view=null,bxMsg='';
+  const BENCHX=[];   /* hcmehr3: Haken addBench(fn) für weitere Werkbank-Zeilen */
   function root(){if(bx)return bx;bx=document.createElement('div');bx.id='hm2Box';bx.hidden=true;bx.innerHTML='<div class="bx"></div>';document.body.appendChild(bx);
     const stop=e=>e.stopPropagation();for(const ev of['mousedown','mouseup','touchstart','touchend','touchmove','pointerdown','pointerup','contextmenu','wheel'])bx.addEventListener(ev,stop);
     bx.addEventListener('click',e=>{e.stopPropagation();const b=e.target.closest('button');if(!b||b.disabled)return;e.preventDefault();const a=acts[+b.dataset.x];if(!a)return;
@@ -170,6 +171,7 @@ body.touch .hm2Md{width:24px;height:24px;font-size:11px;border-width:2px}body.to
     let h='<div class="ch"><span>Holz <b>'+x.holz+'</b></span><span>Steine <b>'+x.stein+'</b></span><span>Schnur <b>'+x.schnur+'</b></span></div><div class="grid">';
     for(const k of['speer','axt','schild','angel']){const hv=have(k);
       h+=row(CRN[k]+(hv?' (hast du)':''),costTxt(k)+'. '+CRT[k],A('Bauen',()=>craft(k),{dis:!!craftWhy(k)}),hv?'ok':'');}
+    for(const f of BENCHX)try{h+=f(A,row)||'';}catch(e){err(e);}   /* hcmehr3: weitere Zeilen (Reparieren, Kleidung) */
     h+='</div><p class="hint"><small>Holz: an Büschen. Steine: graue Haufen. Schnur: in Truhen.</small></p>';
     return{title:'Werkbank',html:h,foot:A('Fertig',null,{close:true})};}
   function openBench(){return open(vBench);}
@@ -507,6 +509,7 @@ body.touch #hm2Row{margin-top:3px;gap:3px;font-size:10px}body.touch #hm2Row span
   HOOK.start.push(()=>{dc=null;fish=null;lastRun=null;closeBox();fishDraw();});
 
   /* ================= Für Tests ================= */
-  G.shared.hcmehr2={CFG,GOALS,data:D,H,dog,feedDog,callDog,stayDog,craft,craftWhy,openBench,startFish,pull,eatFish,fryFish,waterBox,infect,cure,infLv,checkGoals,openGoals,closeBox,
+  G.shared.hcmehr2={addBench(f){BENCHX.push(f);},   /* hcmehr3 */
+    CFG,GOALS,data:D,H,dog,feedDog,callDog,stayDog,craft,craftWhy,openBench,startFish,pull,eatFish,fryFish,waterBox,infect,cure,infLv,checkGoals,openGoals,closeBox,
     get fish(){return fish;},get boxOpen(){return bxOpen;},IT};
 });
