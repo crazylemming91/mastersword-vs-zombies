@@ -118,7 +118,7 @@ body.touch #menu .mstart .sub{display:none}
     const panel=document.querySelector('#menu .panel'),setup=panel&&panel.querySelector('.setup');
     if(panel&&setup){panel.classList.add('mstart');
       const h1=panel.querySelector('h1'),ver=panel.querySelector('.ver'),sub=panel.querySelector('.sub');
-      if(ver)ver.textContent='Alpha 1.2 · Version '+(window.MVZ_VERSION||'?')+' · erfunden von Teejay';
+      if(ver)ver.textContent='Alpha 1.3 · Version '+(window.MVZ_VERSION||'?')+' · erfunden von Teejay';
       const hero=document.createElement('div');hero.className='ms-hero';const ht=document.createElement('div');if(h1)ht.appendChild(h1);if(ver)ht.appendChild(ver);hero.appendChild(ht);
       panel.insertBefore(hero,panel.firstChild);if(sub)sub.textContent='Rette Schloss Berzom! Besiege Zombies, sammle Münzen und spiel mit Freunden zusammen.';
       const grid=document.createElement('div');grid.className='ms-grid';
