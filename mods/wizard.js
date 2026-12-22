@@ -65,6 +65,7 @@ MVZ.mod('wizard',function(G){
     {t:()=>'Aus Stein machst du Steinblöcke und baust mit Taste G Mauern. Aber sperr dich nicht ein, sonst reißen die Zombies sie ein.',when:()=>sh.mining},
     {t:()=>'Aus Begleiter-Eiern im Shop schlüpfen Tiere, die dir helfen. Zwei gleiche kannst du im Inventar unter Tiere zu einem stärkeren verschmelzen.',when:()=>sh.companions},
     {t:()=>tch()?'Mit einem Pferd aus dem Shop bist du viel schneller. Tipp auf den Knopf Reiten zum Auf- und Absteigen.':'Mit einem Pferd aus dem Shop bist du viel schneller. Mit der Taste H steigst du auf und ab.',when:()=>sh.mount}];
+  TIPS.push({t:()=>'Ein Geheimnis der Magie: Feuer auf einen gefrorenen Zombie macht eine Dampf-Explosion. Und ein Blitz trifft nasse Zombies doppelt, zum Beispiel bei Regen.',when:()=>sh.magie&&sh.magie.data().stab});   /* magie */
   TIPS.push({t:()=>'Psst. Hinter dem Haus im Lager gibt es einen Ziegel, der anders aussieht. Man sagt, wer dreimal anklopft, findet etwas Besonderes.',when:()=>sh.devroom&&!(G.data('devroom').found)});
   const tips=()=>TIPS.filter(t=>!t.when||t.when());
   const data=()=>G.data('wizard',{i:0,met:false});
@@ -76,6 +77,7 @@ MVZ.mod('wizard',function(G){
   function say(head,text,foot){const e=panel();e.innerHTML='<b>'+G.esc(head)+'</b>'+G.esc(text)+(foot?'<small>'+G.esc(foot)+'</small>':'');e.hidden=false;talkT=SHOW;G.beep(520,.09,'sine',.05,90);setTimeout(()=>G.beep(700,.12,'sine',.05,60),90);}
   function speak(){
     const d=data(),list=tips();
+    try{const mg=sh.magie&&sh.magie.wizardTalk&&sh.magie.wizardTalk(d.met);if(mg){if(!d.met){d.met=true;met=true;}say(mg[0],mg[1],mg[2]);return;}}catch(e){console.error('Mod-Fehler',e);}   /* magie: Zauberstab ab Level 10 (mods/magie.js) */
     if(!d.met){d.met=true;met=true;say(NAME,'Sei gegrüßt, junger Held. Ich kenne viele Geheimnisse dieser Welt. Sprich mich an, wann immer du einen Rat brauchst.',tch()?'Tipp mich nochmal an für den ersten Tipp.':'Sprich mich nochmal an für den ersten Tipp.');return;}
     if(sh.tales&&sh.tales.pending()){const t=sh.tales.tell();say(t[0],t[1],t[2]);return;}   // Tagesgeschichte (mods/tales.js)
     const i=d.i%list.length;d.i=i+1;

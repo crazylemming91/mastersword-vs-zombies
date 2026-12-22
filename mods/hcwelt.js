@@ -41,7 +41,8 @@ MVZ.mod('hcwelt',function(G){
     ZSPEED:2.2,                             // Vorschlag: etwas langsamer als du beim Gehen (4,6)
     NIGHT_MAX:8,NIGHT_EVERY:5,              // Vorschlag: nachts bis zu 8 Zombies auf der Wiese, alle 5 s einer
     FOREST_MAX:4,FOREST_EVERY:9,            // Vorschlag: im dunklen Wald immer bis zu 4
-    SPAWN_R:[18,30],FAR:62,                 // Vorschlag: Abstand beim Erscheinen; weiter weg verschwinden sie wieder
+    VIEW:150,VIEW_TOUCH:115,                // bigmap: so weit siehst du am Tag (PC, Handy)
+    SPAWN_R:[20,31],FAR:90,                 // Vorschlag: Abstand beim Erscheinen; weiter weg verschwinden sie wieder (bigmap: vorher 18 bis 30 und 62; höchstens 31, weil der Kern ab 32 das Jagen aufgibt)
     SUN:.2,                                 // Vorschlag: in der Sonne verliert ein Zombie 20 % seiner Leben pro Sekunde
     PUSH_ME:6,                              // Vorschlag: Rückstoß, wenn dich ein Zombie trifft
     APPLE_REGROW:90,                        // Vorschlag: ein Baum hat nach 90 s wieder einen Apfel
@@ -65,51 +66,179 @@ MVZ.mod('hcwelt',function(G){
     hint:'Hier zählt nur, was du findest. Pass auf deinen Körper auf!'
   };
 
-  /* ================= Karte (48 × 20 Kästchen zu 4 Blöcken) =================
-     x 0 bis 128: Wiese (Foto 18744). Haus oben links, Shop links, zwei Teiche links, Fluss oben rechts, Wald unten rechts ('F'), Höhleneingang unten rechts.
-     x 128 bis 136: Felswand ('H', hoch, nicht begehbar). x 136 bis 192: die Höhle ('C', Wände und Räume baut hchoehle.js). Kein Lager (noLager). */
-  const MAPW=48,MAPH=20;
-  const MAPG=[];for(let r=0;r<MAPH;r++){const row=[];for(let c=0;c<MAPW;c++)row.push(c>=34?'C':c>=32?'H':'G');MAPG.push(row);}
-  const setT=(c0,c1,r0,r1,ch)=>{for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++)MAPG[r][c]=ch;};
-  setT(19,31,0,1,'W');setT(21,31,2,3,'W');setT(24,31,4,4,'W');setT(27,31,5,5,'W');   // Fluss oben rechts
-  setT(1,2,8,9,'W');setT(1,2,12,13,'W');                                               // zwei Teiche links
-  setT(21,31,13,19,'F');                                                               // Wald unten rechts (x 84 bis 128, z 52 bis 80)
+  /* ================= Karte (bigmap 22.12.: 250 × 250 Kacheln zu 4 Blöcken = 1000 × 1000 Blöcke) =================
+     Wunsch des Erfinders über den Vater: „1000 × 1000, richtiges Überleben, so sieht man nicht direkt das Ende der Map“. Aufteilung (Vorschlag, Blöcke):
+     Heimat (das alte Wiesen-Stück mit Haus, Shop, Teichen, Garten, Boot und Wald, um OX, OZ verschoben) in der Mitte unten links,
+     Verlassene Stadt in der Mitte oben, Militärlager rechts oben, Bauernhof links, Großer See mit Insel rechts unten, Schneeberge oben,
+     Felsgebirge mit der Höhle links oben (die Höhle liegt unverändert bei x 136 bis 192, z 0 bis 80, der Eingang ist jetzt am Gebirge),
+     Dunkelwald links unten. Am Rand rundherum hohe Berge (nicht begehbar), darum sieht man das Kartenende nicht.
+     Böden: G Wiese, F Wald, W Wasser, H Fels (hoch), C Höhle, N Schnee, P Straße, Q Pflaster, D Feldweg, A Sand, L Acker, M Kies, K Steg/Holzbrücke. */
+  const MAPW=250,MAPH=250,TL=4;
+  const OX=400,OZ=520;                                     // Vorschlag: so weit ist das alte Heimat-Stück verschoben (alte Zahlen + OX, OZ)
+  const hh=(a,b)=>{const v=Math.sin(a*127.1+b*311.7)*43758.5453;return v-Math.floor(v);};
+  const vn=(x,z,s)=>{x/=s;z/=s;const i=Math.floor(x),j=Math.floor(z),fx=x-i,fz=z-j,u=fx*fx*(3-2*fx),v=fz*fz*(3-2*fz),a=hh(i,j),b=hh(i+1,j),c=hh(i,j+1),d=hh(i+1,j+1);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;};
+  const MAPG=[];for(let r=0;r<MAPH;r++)MAPG.push(new Array(MAPW).fill('G'));
+  const inM=(c,r)=>c>=0&&r>=0&&c<MAPW&&r<MAPH;
+  const setT=(c0,c1,r0,r1,ch)=>{for(let r=Math.max(0,r0);r<=Math.min(MAPH-1,r1);r++)for(let c=Math.max(0,c0);c<=Math.min(MAPW-1,c1);c++)MAPG[r][c]=ch;};
+  const getT=(c,r)=>inM(c,r)?MAPG[r][c]:'H';
+  /* Fläche in Blöcken (Ellipse mit Rauschen am Rand), ok(alt,Spalte,Zeile) darf Kacheln auslassen */
+  function blob(cx,cz,rx,rz,ch,nz,ok){const c0=Math.floor((cx-rx*1.4)/TL),c1=Math.ceil((cx+rx*1.4)/TL),r0=Math.floor((cz-rz*1.4)/TL),r1=Math.ceil((cz+rz*1.4)/TL);
+    for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){if(!inM(c,r))continue;const x=(c+.5)*TL,z=(r+.5)*TL,d=Math.hypot((x-cx)/rx,(z-cz)/rz),lim=1+(nz||0)*(vn(x,z,36)-.5);
+      if(d<lim&&(!ok||ok(MAPG[r][c],c,r)))MAPG[r][c]=ch;}}
+  /* Weg oder Fluss als Linie in Blöcken, w = Breite in Blöcken. Wasser unter einer Straße wird ein Steg (K) */
+  const segD=(x,z,a,b)=>{const dx=b[0]-a[0],dz=b[1]-a[1],l=dx*dx+dz*dz||1,t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/l));return Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);};
+  function line(pts,w,fn){for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],c0=Math.floor((Math.min(a[0],b[0])-w)/TL),c1=Math.ceil((Math.max(a[0],b[0])+w)/TL),r0=Math.floor((Math.min(a[1],b[1])-w)/TL),r1=Math.ceil((Math.max(a[1],b[1])+w)/TL);
+    for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++)if(inM(c,r)&&segD((c+.5)*TL,(r+.5)*TL,a,b)<=w/2)fn(c,r);}}
+  const road=(pts,w,ch)=>line(pts,w||5,(c,r)=>{const t=MAPG[r][c];if(t==='C')return;MAPG[r][c]=t==='W'||t==='K'?'K':(ch||'P');});
+  const river=(pts,w)=>line(pts,w,(c,r)=>{const t=MAPG[r][c];if(t!=='C'&&t!=='K')MAPG[r][c]='W';});
+  /* ----- Orte (Blöcke). Alle Zahlen Vorschlag ----- */
+  const SITES={
+    heimat:{cx:OX+60,cz:OZ+40,r:70,name:'Zuhause'},
+    stadt:{x0:420,z0:252,x1:640,z1:420,cx:530,cz:336,r:120,name:'Verlassene Stadt'},
+    militaer:{x0:764,z0:224,x1:896,z1:328,cx:830,cz:276,r:80,gate:[764,276],name:'Militärlager'},
+    hof:{x0:120,z0:436,x1:300,z1:560,cx:215,cz:490,r:90,name:'Bauernhof'},
+    see:{cx:760,cz:790,rx:130,rz:110,r:130,name:'Großer See'},
+    insel:{cx:760,cz:748,rx:30,rz:24,r:30,name:'Insel'},
+    schnee:{x0:240,z0:0,x1:1000,z1:196,cx:620,cz:110,r:150,name:'Schneeberge'},
+    huette:{x0:596,z0:78,x1:606,z1:86,cx:601,cz:82,r:20,name:'Berghütte'},
+    gebirge:{x0:80,z0:0,x1:240,z1:124,cx:150,cz:70,r:70,name:'Felsgebirge'},
+    hoehle:{cx:100,cz:99,r:20,name:'Höhle'},
+    wald:{cx:230,cz:790,r:150,name:'Dunkelwald'},
+    /* Verschiebung der Orte aus hcmehr3.js (alte Zahlen + dx, dz) */
+    tanke:{dx:542.5,dz:516.5},schule:{dx:471,dz:299},kh:{dx:569,dz:260.5},boot:{dx:OX,dz:OZ}};
+  const SNOW_Z=196;
+  const snowAt=(x,z)=>x>236&&z<SNOW_Z-26*vn(x,0,60);
+  /* 1. Rand: hohe Berge rundherum (oben dicker, dort Schnee) */
+  for(let r=0;r<MAPH;r++)for(let c=0;c<MAPW;c++){const x=(c+.5)*TL,z=(r+.5)*TL,n=vn(x,z,44),d=Math.min(c,r*(x>240?.8:1),MAPW-1-c,MAPH-1-r);if(d<7+n*5)MAPG[r][c]='H';}
+  /* 2. Felsgebirge mit der Höhle (Höhle 'C' genau wie vorher bei Kachel 34 bis 47, Zeile 0 bis 19) und Eingang in einer Bucht im Südwesten */
+  for(let r=0;r<36;r++)for(let c=18;c<62;c++){const x=(c+.5)*TL,z=(r+.5)*TL;if(z<118+16*(vn(x,z,30)-.5)||(c>=30&&c<=51&&r<=23))MAPG[r][c]='H';}
+  setT(34,47,0,19,'C');
+  setT(20,25,22,34,'G');                                   // Bucht vor dem Eingang (x 80 bis 104, z 88 bis 140)
+  setT(26,27,23,26,'H');                                   // Felswand mit dem Eingang (Westseite bei x 104)
+  /* 3. Schneeberge: Schnee-Boden und viele Felsgipfel (nicht auf dem Weg zur Hütte) */
+  const SNOWROAD=[[528,250],[528,176],[566,124],[598,92]];
+  for(let r=0;r<60;r++)for(let c=59;c<MAPW;c++){const x=(c+.5)*TL,z=(r+.5)*TL;if(MAPG[r][c]==='G'&&snowAt(x,z))MAPG[r][c]='N';}
+  {const peaks=[];for(let i=0;i<80;i++){const x=250+hh(i,3)*730,z=34+hh(i,7)*140;if(!snowAt(x,z+10))continue;let near=false;for(let k=0;k<SNOWROAD.length-1;k++)if(segD(x,z,SNOWROAD[k],SNOWROAD[k+1])<34)near=true;
+      if(Math.hypot(x-601,z-82)<40||Math.hypot(x-380,z-176)<14||near)continue;peaks.push([x,z,10+hh(i,9)*20]);}
+    for(const p of peaks)blob(p[0],p[1],p[2],p[2]*.8,'H',.6,(t)=>t==='N');
+    blob(380,164,22,16,'H',.5,(t)=>t==='N'||t==='G');}       // Quelle des Flusses
+  /* 4. Wälder */
+  const isG=t=>t==='G';
+  blob(230,790,175,150,'F',.7,isG);                          // Dunkelwald
+  blob(560,640,95,62,'F',.6,isG);                            // Wald hinter der Heimat
+  blob(930,470,40,230,'F',.6,isG);                           // Waldgürtel im Osten
+  blob(60,330,40,120,'F',.6,isG);                            // Wald im Westen
+  blob(330,180,50,34,'F',.5,isG);                            // Wäldchen am Gebirge
+  blob(700,470,34,26,'F',.5,isG);                            // Wäldchen zwischen Stadt und See
+  /* 5. Großer See mit Insel, Sandstrand */
+  blob(760,790,130,110,'W',.35);
+  blob(760,790,140,120,'A',.35,(t,c,r)=>t!=='W'&&t!=='H');
+  for(let r=0;r<MAPH;r++)for(let c=0;c<MAPW;c++)if(MAPG[r][c]==='A'){let w=false;for(let k=-2;k<=2&&!w;k++)for(let j=-2;j<=2;j++)if(getT(c+j,r+k)==='W'){w=true;break;}if(!w)MAPG[r][c]='G';}
+  blob(760,748,34,28,'A',.3);blob(760,748,28,22,'G',.3);
+  blob(560,480,14,10,'W',.4);blob(330,620,16,12,'W',.4);blob(720,560,12,9,'W',.4);blob(270,690,14,11,'W',.4);   // Teiche
+  /* 6. Bauernhof: Äcker, Hof */
+  setT(32,41,112,124,'L');
+  /* 7. Militärlager: Kies */
+  setT(191,223,56,81,'M');
+  /* 8. Stadt: Pflaster, Wiese auf den Grundstücken */
+  setT(105,159,63,104,'G');
+  /* 9. Fluss: aus den Schneebergen bis zur Heimat (altes Flussstück oben rechts), dann zum See */
+  river([[380,176],[388,260],[398,340],[410,420],[452,482],[482,522]],10);
+  river([[528,534],[560,568],[600,622],[630,682],[656,742]],10);
+  /* 10. Heimat: das alte Stück (128 × 80 Blöcke) wie vorher, nur verschoben */
+  {const c0=OX/TL,r0=OZ/TL;setT(c0,c0+31,r0,r0+19,'G');
+    const o=(a,b,cc,d,ch)=>setT(c0+a,c0+b,r0+cc,r0+d,ch);
+    o(19,31,0,1,'W');o(21,31,2,3,'W');o(24,31,4,4,'W');o(27,31,5,5,'W');   // Fluss oben rechts
+    o(1,2,8,9,'W');o(1,2,12,13,'W');                                         // zwei Teiche links
+    o(21,31,13,19,'F');}                                                     // Wald unten rechts
+  /* 11. Straßen (P), Feldwege (D), Holzbrücken über Wasser (K) */
+  const ROADS=[
+    [[300,550],[412,550]],                                  // Heimat nach Westen zum Bauernhof
+    [[508,550],[640,550]],                                  // Heimat nach Osten (Tankstelle)
+    [[510,550],[510,440],[528,424],[528,252]],              // nach Norden zur Stadt (Hauptstraße)
+    [[640,550],[700,610],[748,664]],                        // zum See
+    [[420,330],[300,330],[230,262],[160,182],[100,132],[96,120]],   // zur Höhle
+    [[640,302],[720,302],[764,276],[800,276]],              // zum Militärlager
+    [[300,550],[252,528],[226,500],[208,468]]];             // zum Bauernhof
+  for(const p of ROADS)road(p,5);
+  road(SNOWROAD,8,'D');
+  /* Stadt-Straßen */
+  for(const z of[254,302,358,406])road([[420,z],[640,z]],5,'P');
+  for(const x of[462,528,590])road([[x,254],[x,420]],5,'P');
+  road([[528,254],[528,420]],9,'P');
+  setT(130,133,88,90,'Q');                                  // Platz in der Mitte
+  /* Feldwege am Hof und im Lager */
+  road([[208,468],[180,476],[150,470],[130,470]],4,'D');road([[226,500],[240,508]],4,'D');
+  road([[764,276],[850,276],[855,297]],4,'D');   // endet vor der Tür vom Kommando-Haus (hcorte.js)
+  /* Steg vom Nordufer zur Insel (Holz über dem Wasser) */
+  line([[761,652],[761,728]],4,(c,r)=>{const t=MAPG[r][c];if(t==='W')MAPG[r][c]='K';});
   const MAP=MAPG.map(r=>r.join(''));
-  const OW={x1:128};                                       // Wiese bis x 128
-  const HOUSE={x0:6,z0:4,x1:18,z1:13,door:[11,13.2]};      // Haus oben links (Startpunkt)
-  const START={x:12,z:8.6,yaw:Math.PI};
-  const SHOP={x0:3,z0:19,x1:10,z1:27,cx:12.3,cz:23,kx:7.6,kz:23};   // Shop links
-  const EXIT={x:16.2,z:16};                                // Rückweg-Stein vor dem Haus
-  const FOREST={x0:84,z0:52,x1:128,z1:80};
-  const ROAD=[[11,13,13.5,28.5],[11,26,108,28.5],[105.5,26,108,68.5],[105.5,66,126,68.5]];   // Straße vom Haus bis zur Höhle
-  const CHESTS=[{id:'T1',x:60,z:40,yaw:0},{id:'T2',x:87,z:76,yaw:Math.PI/2},{id:'T3',x:124.6,z:57,yaw:-Math.PI/2},{id:'T4',x:122,z:77.4,yaw:Math.PI},{id:'T5',x:112,z:71.5,yaw:0}];
-  /* Apfelbäume (orange Striche auf dem Foto): vier Bänder */
+  /* Straßen als Rechtecke (für Mods, die Straßen meiden): Läufe von P/K/D-Kacheln je Zeile, dazu der Weg von der Haustür */
+  const ROAD=[[OX+11,OZ+13,OX+13.5,OZ+28.5],[OX+11,OZ+26,OX+108,OZ+28.5]];
+  for(let r=0;r<MAPH;r++){let s=-1;for(let c=0;c<=MAPW;c++){const t=c<MAPW?MAPG[r][c]:'';const on=t==='P'||t==='D'||t==='K';if(on&&s<0)s=c;if(!on&&s>=0){ROAD.push([s*TL,r*TL,c*TL,r*TL+TL]);s=-1;}}}
+  /* Abstand einer Fels-Kachel zur nächsten begehbaren Kachel (für die Berg-Gipfel beim Zeichnen) */
+  const HD=new Uint8Array(MAPW*MAPH);{const q=[];for(let r=0;r<MAPH;r++)for(let c=0;c<MAPW;c++){const t=MAPG[r][c];if(t==='H')HD[r*MAPW+c]=99;else{HD[r*MAPW+c]=0;q.push(r*MAPW+c);}}
+    for(let h=0;h<q.length;h++){const i=q[h],c=i%MAPW,r=(i-c)/MAPW,d=HD[i]+1;for(const[dc,dr]of[[1,0],[-1,0],[0,1],[0,-1]]){const cc=c+dc,rr=r+dr;if(!inM(cc,rr))continue;const j=rr*MAPW+cc;if(HD[j]>d){HD[j]=d;q.push(j);}}}}
+  const OW={x1:MAPW*TL};
+  const HOUSE={x0:OX+6,z0:OZ+4,x1:OX+18,z1:OZ+13,door:[OX+11,OZ+13.2]};   // Haus (Startpunkt), wie vorher, nur verschoben
+  const START={x:OX+12,z:OZ+8.6,yaw:Math.PI};
+  const SHOP={x0:OX+3,z0:OZ+19,x1:OX+10,z1:OZ+27,cx:OX+12.3,cz:OZ+23,kx:OX+7.6,kz:OZ+23};
+  const EXIT={x:OX+16.2,z:OZ+16};
+  const FOREST={x0:OX+84,z0:OZ+52,x1:OX+128,z1:OZ+80};    // der alte Wald hinter dem Haus (Wald gibt es jetzt an vielen Stellen: Boden 'F')
+  /* Truhen: T1 und T2 nah am Haus wie vorher, T3 in der Scheune am Bauernhof, T4 am Höhleneingang, T5 in der Stadt (Vorschlag) */
+  const CHESTS=[{id:'T1',x:OX+60,z:OZ+40,yaw:0},{id:'T2',x:OX+87,z:OZ+76,yaw:Math.PI/2},{id:'T3',x:210.5,z:452,yaw:Math.PI},{id:'T4',x:98,z:109.4,yaw:Math.PI},{id:'T5',x:541,z:345,yaw:0}];
+  /* Apfelbäume: die vier alten Bänder (verschoben), der Obstgarten am Hof und einzelne Bäume auf den Wiesen */
   const TREES=[];
-  {const add=(x,z)=>{for(const r of ROAD)if(x>r[0]-2.2&&x<r[2]+2.2&&z>r[1]-2.2&&z<r[3]+2.2)return;if(hyp(x-60,z-40)<4)return;if(x<20&&z<30)return;TREES.push([x,z]);};
-    for(let i=0;i<9;i++)add(47+((i*37)%7)-3+(i%2)*3,32+i*5.2);                 // Mitte, von oben nach unten
-    for(let i=0;i<7;i++)add(60+i*6.4,33+((i*13)%5)-2);                         // rechts oben
-    for(let i=0;i<7;i++)add(78+i*6,45+((i*17)%5)-2);                           // rechts Mitte
-    for(let i=0;i<6;i++)add(36+i*7,11+((i*29)%7)-3);}                          // oben Mitte
-  /* Waldbäume (dunkel): Raster mit Versatz, nicht auf Straße, Truhen und Höhleneingang */
+  const onRoadR=(x,z,m)=>ROAD.some(r=>x>r[0]-m&&x<r[2]+m&&z>r[1]-m&&z<r[3]+m);
+  {const add=(x,z)=>{if(onRoadR(x,z,2.2))return;if(Math.hypot(x-OX-60,z-OZ-40)<4)return;if(x<OX+20&&z<OZ+30&&x>OX-2&&z>OZ-2)return;TREES.push([x,z]);};
+    for(let i=0;i<9;i++)add(OX+47+((i*37)%7)-3+(i%2)*3,OZ+32+i*5.2);
+    for(let i=0;i<7;i++)add(OX+60+i*6.4,OZ+33+((i*13)%5)-2);
+    for(let i=0;i<7;i++)add(OX+78+i*6,OZ+45+((i*17)%5)-2);
+    for(let i=0;i<6;i++)add(OX+36+i*7,OZ+11+((i*29)%7)-3);
+    for(let i=0;i<5;i++)for(let j=0;j<4;j++)add(134+i*10+(j%2)*4,512+j*10);           // Obstgarten am Hof
+    for(let i=0;i<90;i++){const x=60+hh(i,31)*880,z=60+hh(i,37)*880,t=MAPG[Math.floor(z/TL)]&&MAPG[Math.floor(z/TL)][Math.floor(x/TL)];if(t!=='G')continue;
+      if(x>OX-10&&x<OX+140&&z>OZ-10&&z<OZ+90)continue;if(x>410&&x<650&&z>242&&z<430)continue;if(x>754&&x<906&&z>214&&z<338)continue;if(x>110&&x<310&&z>426&&z<566)continue;add(x,z);}}
+  /* Waldbäume: in allen Wald-Kacheln, Raster mit Versatz, nicht auf Wegen, Truhen und Orten */
   const FTREES=[];
-  {const h=(a,b)=>{const v=Math.sin(a*127.1+b*311.7)*43758.5453;return v-Math.floor(v);};
-    for(let z=55;z<79;z+=4.3)for(let x=86;x<126;x+=4.6){const tx=x+h(x,z)*2.4-1.2,tz=z+h(z,x)*2.2-1.1;
-      let ok=true;for(const r of ROAD)if(tx>r[0]-1.6&&tx<r[2]+1.6&&tz>r[1]-1.6&&tz<r[3]+1.6)ok=false;
-      for(const c of CHESTS)if(hyp(tx-c.x,tz-c.z)<3)ok=false;if(tx>121&&tz>62&&tz<72)ok=false;if(ok)FTREES.push([tx,tz]);}}
-  const BUSHES=[[24,8],[30,22],[22,40],[34,46],[20,60],[30,70],[44,64],[58,58],[66,70],[74,60],[64,48],[70,22],[52,6],[16,44],[26,32],[40,36],[78,36],[94,40],[112,36],[100,48],[18,76],[8,70],[56,24]];
+  const KEEP=[[OX+84,OZ+52,OX+128,OZ+80,0]];               // (frei für eigene Sperrflächen)
+  {for(let z=2;z<WZB();z+=4.3)for(let x=2;x<WXB();x+=4.6){const tx=x+hh(x,z)*2.4-1.2,tz=z+hh(z,x)*2.2-1.1,t=getT(Math.floor(tx/TL),Math.floor(tz/TL));if(t!=='F')continue;
+      if(onRoadR(tx,tz,1.6))continue;let ok=true;for(const c of CHESTS)if(Math.hypot(tx-c.x,tz-c.z)<3)ok=false;
+      /* große Wälder etwas lichter (Vorschlag): jeder vierte Baum fehlt außerhalb des alten Waldes */
+      if(!(tx>OX+84&&tx<OX+128&&tz>OZ+52&&tz<OZ+80)&&hh(tx*1.7,tz*2.3)<.25)ok=false;
+      /* nicht direkt neben Wasser oder Fels */
+      for(const[a,b]of[[1.3,0],[-1.3,0],[0,1.3],[0,-1.3]]){const n=getT(Math.floor((tx+a)/TL),Math.floor((tz+b)/TL));if(n==='W'||n==='H'||n==='K')ok=false;}
+      if(ok)FTREES.push([tx,tz]);}}
+  function WXB(){return MAPW*TL;}function WZB(){return MAPH*TL;}
+  /* Büsche (Holz in mods/hcextra.js): die alten (verschoben) und neue auf den Wiesen */
+  const BUSHES=[[24,8],[30,22],[22,40],[34,46],[20,60],[30,70],[44,64],[58,58],[66,70],[74,60],[64,48],[70,22],[52,6],[16,44],[26,32],[40,36],[78,36],[94,40],[112,36],[100,48],[18,76],[8,70],[56,24]].map(b=>[b[0]+OX,b[1]+OZ]);
+  for(let i=0;i<70;i++){const x=60+hh(i,51)*880,z=60+hh(i,57)*880,t=getT(Math.floor(x/TL),Math.floor(z/TL));if(t!=='G'&&t!=='F')continue;if(onRoadR(x,z,2))continue;
+    if(x>OX-10&&x<OX+140&&z>OZ-10&&z<OZ+90)continue;if(x>410&&x<650&&z>242&&z<430)continue;if(x>754&&x<906&&z>214&&z<338)continue;if(x>110&&x<310&&z>426&&z<566)continue;if(Math.hypot(x-760,z-748)<40||(x>580&&x<620&&z>64&&z<100))continue;BUSHES.push([+x.toFixed(1),+z.toFixed(1)]);}
   const inRect=(x,z,r)=>x>r.x0&&x<r.x1&&z>r.z0&&z<r.z1;
   const inHouse=(x,z)=>inRect(x,z,HOUSE);
   const inShop=(x,z)=>inRect(x,z,SHOP);
-  const inForest=(x,z)=>inRect(x,z,FOREST);
-  const onRoad=(x,z)=>ROAD.some(r=>x>=r[0]&&x<r[2]&&z>=r[1]&&z<r[3]);
-  const inCave=(x,z)=>x>132;
-  const MINI={F:'#2b5a27',C:'#4a4142',H:'#8a8c90'};
-  const T_ST=G.T_STEIN,T_GR=G.T_GRASS;
-  const WDEF={name:'Hardcore-Welt',label:'HC',mapPrice:0,walls:false,noReset:true,noLager:true,ext:false,hcw:true,col:'#5a2a2a',spawn:START,
+  const tileOf=(x,z)=>{const r=MAPG[Math.floor(z/TL)];return r?r[Math.floor(x/TL)]||'H':'H';};
+  const inForest=(x,z)=>tileOf(x,z)==='F';
+  const onRoad=(x,z)=>x>=OX+11&&x<OX+13.5&&z>=OZ+13&&z<OZ+28.5||x>=OX+11&&x<OX+108&&z>=OZ+26&&z<OZ+28.5;   // nur die alten Wege an der Heimat, sonst Boden P
+  const inCave=(x,z)=>x>132&&x<196&&z<84;                 // bigmap: die Höhle liegt im Felsgebirge (vorher: alles rechts von x 132)
+  const inSnow=(x,z)=>snowAt(x,z)||tileOf(x,z)==='N';
+  /* Begehbare Böden (für Spawn- und Fundstellen) */
+  const GOK={G:1,F:1,P:1,Q:1,D:1,A:1,L:1,M:1,N:1,K:1};
+  const groundOk=t=>!!GOK[t];
+  const MINI={F:'#2b5a27',C:'#4a4142',H:'#8a8c90',N:'#e9eef4',P:'#6b6b70',Q:'#9a968c',D:'#a8875a',A:'#e6d49a',L:'#7a5230',M:'#8f8a7a',K:'#a0703e'};
+  const T_ST=G.T_STEIN,T_GR=G.T_GRASS,T_ER=G.T_ERDE;
+  const WDEF={name:'Hardcore-Welt',label:'HC',mapPrice:0,walls:false,noReset:true,noLager:true,ext:false,hcw:true,col:'#5a2a2a',spawn:START,mapW:MAPW,mapH:MAPH,
     hint:TXT.hint,map:MAP,spawners:[],trees:[],portals:[],miniCol:MINI,
     ground(t,bx,bz,v){
       if(t==='C'){const c=SH.hcwelt&&SH.hcwelt.cave&&SH.hcwelt.cave.ground?SH.hcwelt.cave.ground(bx,bz,v):null;return c||[[.36*v,.34*v,.33*v],T_ST,T_ST,[.3,.28,.27]];}
-      if(t==='H')return[[.56*v,.56*v,.58*v],T_ST,T_ST,[.5,.5,.52]];
+      if(t==='H'){if(bz<SNOW_Z+20&&bx>230){const s=bz<SNOW_Z-30||hh(bx,bz)<.6;return s?[[1.12*v,1.14*v,1.2*v],undefined,T_ST,[.72,.74,.8]]:[[.62*v,.62*v,.66*v],T_ST,T_ST,[.6,.6,.64]];}return[[.56*v,.56*v,.58*v],T_ST,T_ST,[.5,.5,.52]];}
+      if(t==='N')return[[1.06*v,1.08*v,1.14*v],undefined,undefined,[.8,.82,.88]];
+      if(t==='P')return[[.42*v,.42*v,.44*v],T_ST,T_ST,[.5,.5,.52]];
+      if(t==='Q')return[[.66*v,.63*v,.58*v],T_ST,T_ST,[.6,.58,.54]];
+      if(t==='D')return bz<SNOW_Z?[[.84*v,.82*v,.8*v],undefined,undefined,[.7,.7,.72]]:[[.72*v,.6*v,.42*v],undefined,T_ER,[.8,.8,.8]];
+      if(t==='A')return[[.98*v,.88*v,.62*v],undefined,undefined,[.82,.74,.52]];
+      if(t==='L')return[[.92*v,.8*v,.68*v],T_ER,T_ER,[.8,.8,.8]];
+      if(t==='M')return[[.58*v,.56*v,.5*v],T_ST,T_ST,[.55,.53,.48]];
+      if(t==='K')return[[.66*v,.48*v,.28*v],undefined,undefined,[.5,.36,.2]];
       if(onRoad(bx+.5,bz+.5))return[[.58*v,.56*v,.52*v],T_ST,G.T_SIDE,[.9,.9,.9]];
       if(t==='F')return[[.48*v,.62*v,.42*v],T_GR,G.T_SIDE,[.6,.6,.6]];
       return null;}};
@@ -158,11 +287,20 @@ MVZ.mod('hcwelt',function(G){
   let dc=null;
   function D(){const m=G.S.mods;if(dc&&m&&m.hcwelt===dc)return dc;dc=G.data('hcwelt',DEF);if(!dc.run||typeof dc.run!=='object')dc.run=newRun();
     const r=dc.run,n=newRun();for(const k in n)if(!(k in r))r[k]=n[k];if(!Array.isArray(r.bp)||r.bp.length!==5)r.bp=[0,0,0,0,0];
-    for(const k in n.items)if(!(r.items[k]>=0))r.items[k]=0;return dc;}
+    for(const k in n.items)if(!(r.items[k]>=0))r.items[k]=0;migrate(r);return dc;}
+  /* bigmap: alter Lauf aus der kleinen Welt. Sachen, Truhen, Tag und Höhle bleiben. Du wachst im Haus auf.
+     Gespeicherte Stellen auf der alten Wiese (x unter 132) rücken mit dem Heimat-Stück mit (+OX, +OZ). Apfelbäume tragen wieder. */
+  function migrate(r){if(r.big===1)return;const old=r.age>0||r.day>1;r.big=1;
+    const sh=o=>{if(o&&typeof o.x==='number'&&typeof o.z==='number'&&o.x<132){o.x+=OX;o.z+=OZ;}};
+    r.pos=null;r.trees={};
+    try{const h=r.hm1;if(h){(h.crates||[]).forEach(sh);if(h.radio&&h.radio.msg)sh(h.radio.msg);}}catch(e){}
+    try{const x=r.hx;if(x)for(const k in x)if(Array.isArray(x[k]))x[k].forEach(sh);}catch(e){}
+    try{if(r.sack)sh(r.sack);if(r.hm3&&r.hm3.hbox)sh(r.hm3.hbox);}catch(e){}
+    if(old)r.bigNews=1;}
   const R=()=>D().run;
   const castleWon=()=>{try{const m=G.S.mods;if(m&&m.castle&&m.castle.won)return true;const c=SH.castle;return !!(c&&c.won);}catch(e){return false;}};
   let test=false;                         // Test-Schalter: Sperre aus
-  const unlocked=()=>test||castleWon()||!!D().invited&&castleWon();
+  const unlocked=()=>test||castleWon()||!!D().invited&&castleWon()||(()=>{try{return !!(api.mpPass&&api.mpPass());}catch(e){return false;}})();   /* hcmp: Mitspieler dürfen mit in den gemeinsamen Lauf */
 
   /* ================= Zustand ================= */
   let leaving=false,quick=false,bright=false,farView=false,myHit=false,bowT=0,drinkCd=0,hudT=0,spawnT=3,forestT=4,checkT=0,lastPhase=-1,warnT=0;
@@ -188,7 +326,7 @@ MVZ.mod('hcwelt',function(G){
   const beep=(...a)=>{try{G.beep(...a);}catch(e){}};
   function placeP(x,z,yaw){P.x=x;P.z=z;P.y=Math.max(0,G.groundAt(x,z));P.vy=0;P.kx=P.kz=0;P.sit=null;if(yaw!==undefined)P.yaw=yaw;P.pitch=0;P.protect=Math.max(P.protect||0,1.5);}
   function freeSpot(x,z,r){const p={x,y:0,z};G.collide(p,r||.45,true);return hyp(p.x-x,p.z-z)<.05;}
-  function walkable(x,z){const t=G.tileAt(x,z);return(t==='G'||t==='F')&&x>2&&z>2&&x<OW.x1-3&&z<G.WZ-2&&!inHouse(x,z)&&!inShop(x,z);}
+  function walkable(x,z){const t=G.tileAt(x,z);return groundOk(t)&&t!=='K'&&x>2&&z>2&&x<OW.x1-3&&z<G.WZ-2&&!inCave(x,z)&&!inHouse(x,z)&&!inShop(x,z);}   /* bigmap: alle begehbaren Böden */
   /* Treffer auf einen Hardcore-Zombie. w: 'messer' | 'bogen' | 'hand' | 'stick' | 'sonne' (für mods/hcfx.js) */
   function hitZ(z,d,w,head,burn){
     if(!alive(z))return;z._hcW=w;
@@ -338,6 +476,7 @@ MVZ.mod('hcwelt',function(G){
     const d=D(),r=R();
     applyHot(r.sel);setBody(true);
     if(resume&&r.pos&&walkPos(r.pos.x,r.pos.z))placeP(r.pos.x,r.pos.z,r.pos.yaw);
+    if(r.bigNews){delete r.bigNews;later(5,()=>box('Die Hardcore-Welt ist jetzt riesig!','<p>Sie ist jetzt 1000 mal 1000 Blöcke groß. Es gibt eine verlassene Stadt, ein Militärlager, einen Bauernhof, einen großen See mit Insel und Schneeberge.</p><p>Du wachst in deinem Haus auf. Deine Sachen, deine Truhen und dein Tag sind wie vorher.</p><p><small>Tipp: Tipp auf die kleine Karte oben links (am PC: Klick). Dann siehst du die ganze Welt mit allen Orten.</small></p>',[{t:'Los gehts'}]));}
     P.protect=Math.max(P.protect||0,4);lastPhase=-1;hudT=0;panelSig='';
     if(d.bestDay<r.day)d.bestDay=r.day;
   }
@@ -371,6 +510,7 @@ MVZ.mod('hcwelt',function(G){
      die Höhle fängt von vorn an. Du wachst im Haus auf. Im Abenteuer geht nichts verloren. */
   function die(){
     const d=D(),r=R(),day=r.day;
+    try{if(api.altDie&&api.altDie(r))return;}catch(e){err(e);}   /* hcmp: normaler Modus (Rucksack holen) und gemeinsamer Lauf */
     try{if(api.onDie)api.onDie(r);}catch(e){err(e);}   // Haken für mods/hcextra.js (Rekord-Tafel)
     d.deaths=(d.deaths||0)+1;if(d.bestDay<day)d.bestDay=day;
     d.run=newRun();
@@ -628,7 +768,7 @@ body.touch #hcwBox .sh div{padding:3px 6px;gap:6px}body.touch #hcwBox .sh div sm
     const k=bright?1:dayness(),dusk=k>0&&k<1?Math.sin(k*Math.PI):0;
     for(let j=0;j<3;j++){sky[j]=lerp(NIGHT_SKY[j],DAY_SKY[j],k);li[j]=lerp(NIGHT_L[j],1,k);}
     if(dusk>0){sky[0]=lerp(sky[0],.9,dusk*.45);sky[1]=lerp(sky[1],.5,dusk*.35);}
-    fog[0]=lerp(12,70,k);fog[1]=lerp(48,210,k);
+    fog[0]=lerp(12,G.touch?48:60,k);fog[1]=lerp(48,G.touch?CFG.VIEW_TOUCH:CFG.VIEW,k);   // bigmap: am Tag 150 statt 210 Blöcke Sicht, Handy 115 (weniger zu zeichnen; der Rand bleibt hinter Bergen und Nebel)
     if(inForest(P.x,P.z)&&!bright){for(let j=0;j<3;j++)li[j]*=.7;fog[0]*=.55;fog[1]*=.6;}
     if(farView){fog[0]=400;fog[1]=900;}
   }
@@ -638,21 +778,21 @@ body.touch #hcwBox .sh div{padding:3px 6px;gap:6px}body.touch #hcwBox .sh div sm
   function sun(dt){
     const day=dayness()>.5;
     for(const z of G.zombies){if(!alive(z)||!isHc(z)||z.net)continue;
-      if(!day||inForest(z.x,z.z)||inCave(z.x,z.z)||inHouse(z.x,z.z)||z.hcBoss){z.sunT=0;continue;}
+      if(!day||inForest(z.x,z.z)||inCave(z.x,z.z)||inHouse(z.x,z.z)||z.hcBoss||z.hcNoSun||(api.shade&&api.shade(z.x,z.z))){z.sunT=0;continue;}   /* hcmehr3: api.shade = dunkle Gebäude */
       if(Math.random()<dt*9)G.parts.push({x:z.x+rnd(-.3,.3),y:z.y+rnd(.4,1.9),z:z.z+rnd(-.3,.3),vx:0,vy:rnd(1.5,3),vz:0,life:.4,c:[1,.45+Math.random()*.4,.1],s:.08});
       z.sunT=(z.sunT||0)+dt;if(z.sunT>=1){z.sunT-=1;if(!guestHere())hitZ(z,Math.ceil(z.max*CFG.SUN),'sonne',false,true);}}
   }
   function spawn(dt){
     let nOw=0,nF=0;
     for(const z of G.zombies){if(!alive(z)||!isHc(z)||z.hcFloor)continue;
-      const far=hyp(z.x-P.x,z.z-P.z)>CFG.FAR;if(far&&!z.aggroLock){z.dead=true;continue;}
+      const far=hyp(z.x-P.x,z.z-P.z)>CFG.FAR&&!(api.nearMate&&api.nearMate(z.x,z.z,CFG.FAR));if(far&&!z.aggroLock){z.dead=true;continue;}
       if(z.hcForest)nF++;else nOw++;}
     const night=!isDay();
     if(night){spawnT-=dt;if(spawnT<=0){spawnT=CFG.NIGHT_EVERY;if(nOw<CFG.NIGHT_MAX){const p=ringSpot(CFG.SPAWN_R[0],CFG.SPAWN_R[1],(x,z)=>!inForest(x,z));if(p)spawnHC(pickKind(),p[0],p[1],{aggro:true});}}}
-    const nearF=P.x>FOREST.x0-34&&P.z>FOREST.z0-34;
-    if(nearF){forestT-=dt;if(forestT<=0){forestT=CFG.FOREST_EVERY;if(nF<CFG.FOREST_MAX){
-      for(let t=0;t<14;t++){const x=rnd(FOREST.x0+2,FOREST.x1-3),z=rnd(FOREST.z0+2,FOREST.z1-2),d=hyp(x-P.x,z-P.z);if(d<12||d>40||!walkable(x,z)||!freeSpot(x,z))continue;
-        spawnHC(pickKind(),x,z,{aggro:false,hcForest:true});break;}}}}
+    /* bigmap: Wald gibt es an vielen Stellen. Im Ring 12 bis 40 Blöcke um dich wird eine Wald-Kachel gesucht */
+    forestT-=dt;if(forestT<=0){forestT=CFG.FOREST_EVERY;if(nF<CFG.FOREST_MAX){
+      for(let t=0;t<14;t++){const a=Math.random()*6.283,d=rnd(12,40),x=P.x+Math.cos(a)*d,z=P.z+Math.sin(a)*d;if(!inForest(x,z)||!walkable(x,z)||!freeSpot(x,z))continue;
+        spawnHC(pickKind(),x,z,{aggro:false,hcForest:true});break;}}}
   }
   function ringSpot(r0,r1,ok){for(let t=0;t<16;t++){const a=Math.random()*6.283,d=rnd(r0,r1),x=P.x+Math.cos(a)*d,z=P.z+Math.sin(a)*d;if(walkable(x,z)&&(!ok||ok(x,z))&&freeSpot(x,z))return[x,z];}return null;}
   /* Einladung nach dem Schloss (geheimnisvolle Aufgabe) */
@@ -762,12 +902,12 @@ body.touch #hcwP .go{display:none}
   let panelSig='';
   function goal(){const r=R();
     try{const c=api.cave;if(c&&c.goal&&inCave(P.x,P.z)){const g=c.goal();if(g)return g;}}catch(e){}
-    if(r.water<CFG.LOW)return 'Du hast Durst. Trink am Teich (links) oder am Fluss (oben rechts).';
+    if(r.water<CFG.LOW)return 'Du hast Durst. Trink an einem Teich, am Fluss, am See oder am Brunnen beim Bauernhof.';
     if(r.food<CFG.LOW)return 'Du hast Hunger. Pflück Äpfel an den Bäumen oder kauf welche im Shop.';
     if(!isDay())return 'Nacht: Zombies kommen. Bleib im Haus oder kämpfe. Sitzen lädt die Ausdauer.';
     const left=CHESTS.filter(c=>!r.chests[c.id]).map(c=>c.id);
-    if(left.length)return 'Such die Truhen: '+left.join(', ')+'.';
-    return r.letter?'Die Höhle ist unten rechts hinter dem Wald. Trau dich!':'Lies den Brief aus Truhe T4.';}
+    if(left.length)return 'Such die Truhen: '+left.join(', ')+'.'+(api.chestHint?api.chestHint(left):'');
+    return r.letter?'Die Höhle ist im Felsgebirge links oben. Folge der Straße durch die Stadt nach Westen. Trau dich!':'Lies den Brief aus Truhe T4.';}
   function panel(){
     const r=R(),wp=Math.round(r.water),fd=Math.round(r.food),st=Math.round(r.stam),dn=isDay(),tc=G.touch;
     const cap=CFG.QUIVER[r.quiver]||0,sit=!!(P.sit&&P.sit.hcw);
@@ -800,8 +940,8 @@ body.touch #hcwP .go{display:none}
     m.box(null,H.door[0]-1,2.5,H.z1-.4,H.door[0]+1,3.4,H.z1,C.wood2);
     m.box(null,H.x0+.4,0,H.z0+.4,H.x1-.4,.04,H.z1-.4,C.plank);
     m.box(null,H.x0-.6,3.4,H.z0-.6,H.x1+.6,3.75,H.z1+.6,C.roof);m.box(null,H.x0+.4,3.75,H.z0+.4,H.x1-.4,4.35,H.z1-.4,C.roof2);m.box(null,H.x0+1.8,4.35,H.z0+1.8,H.x1-1.8,4.9,H.z1-1.8,C.roof);
-    m.box(null,7,0,5,9.6,.55,7.6,[.55,.32,.2]);m.box(null,7.1,.55,5.1,9.5,.7,7.5,[.85,.82,.75]);m.box(null,7.1,.55,5.1,7.9,.85,7.5,[.95,.95,.95]);     // Bett
-    m.box(null,14.2,0,6,16.2,.8,7.6,C.wood2);m.box(null,14,.8,5.8,16.4,.9,7.8,C.wood);                                                   // Tisch
+    m.box(null,OX+7,0,OZ+5,OX+9.6,.55,OZ+7.6,[.55,.32,.2]);m.box(null,OX+7.1,.55,OZ+5.1,OX+9.5,.7,OZ+7.5,[.85,.82,.75]);m.box(null,OX+7.1,.55,OZ+5.1,OX+7.9,.85,OZ+7.5,[.95,.95,.95]);     // Bett
+    m.box(null,OX+14.2,0,OZ+6,OX+16.2,.8,OZ+7.6,C.wood2);m.box(null,OX+14,.8,OZ+5.8,OX+16.4,.9,OZ+7.8,C.wood);                                                   // Tisch
     /* Rückweg-Stein */
     m.box(null,EXIT.x-.6,0,EXIT.z-.4,EXIT.x+.6,1.5,EXIT.z+.4,[.3,.28,.32],1,T_ST);m.box(null,EXIT.x-.45,1.5,EXIT.z-.3,EXIT.x+.45,1.8,EXIT.z+.3,[.3,.28,.32],1,T_ST);
     m.box(null,EXIT.x-.22,.75,EXIT.z+.4,EXIT.x+.22,1.2,EXIT.z+.42,[.95,.92,.85]);m.box(null,EXIT.x-.16,.95,EXIT.z+.42,EXIT.x-.04,1.07,EXIT.z+.44,[.1,.1,.1]);m.box(null,EXIT.x+.04,.95,EXIT.z+.42,EXIT.x+.16,1.07,EXIT.z+.44,[.1,.1,.1]);
@@ -811,23 +951,45 @@ body.touch #hcwP .go{display:none}
     m.box(null,SP.x0-.5,3.4,SP.z0-.5,SP.x1+.8,3.7,SP.z1+.5,[.2,.42,.22]);m.box(null,SP.x0+.3,3.7,SP.z0+.4,SP.x1,4.1,SP.z1-.4,[.24,.5,.26]);
     for(let i=0;i<4;i++)m.box(null,SP.x1-.75,1.17,SP.z0+1.3+i*1.5,SP.x1-.35,1.5,SP.z0+1.7+i*1.5,i%2?[.78,.14,.12]:[.92,.2,.15]);   // Äpfel auf der Theke
     m.box(null,SP.x1+.2,0,SP.z0-1.4,SP.x1+.35,2.2,SP.z0-1.25,C.trunk);m.box(null,SP.x1-.3,2.2,SP.z0-1.6,SP.x1+.85,2.9,SP.z0-1.1,[.85,.7,.35]);   // Schild
-    /* Apfelbäume */
-    for(const t of TREES){const [x,z]=t;m.box(null,x-.3,0,z-.3,x+.3,2.3,z+.3,C.trunk);m.box(null,x-1.5,2,z-1.5,x+1.5,3.6,z+1.5,C.leaf);m.box(null,x-1,3.6,z-1,x+1,4.4,z+1,C.leaf2);}
-    /* Waldbäume (dunkel, hoch) */
-    for(const t of FTREES){const [x,z]=t;m.box(null,x-.32,0,z-.32,x+.32,3,z+.32,C.dtrunk);m.box(null,x-1.6,2.4,z-1.6,x+1.6,4,z+1.6,C.dleaf);m.box(null,x-1.15,4,z-1.15,x+1.15,5.4,z+1.15,C.dleaf2);m.box(null,x-.6,5.4,z-.6,x+.6,6.4,z+.6,C.dleaf);}
-    /* Gebüsch und Gras */
-    for(const b of BUSHES){const [x,z]=b;m.box(null,x-.9,0,z-.7,x+.9,.9,z+.7,C.bush);m.box(null,x-.5,.5,z-.9,x+.6,1.15,z+.5,C.bush2);m.box(null,x+.2,0,z-.2,x+1.3,.7,z+.9,C.bush2);}
-    const hs=(a,b)=>{const v=Math.sin(a*12.9898+b*78.233)*43758.5453;return v-Math.floor(v);};
-    for(let i=0;i<340;i++){const x=2+hs(i,1)*124,z=2+hs(i,2)*76;const t=G.tileAt(x,z);if((t!=='G'&&t!=='F')||onRoad(x,z)||inHouse(x,z)||inShop(x,z))continue;
-      const h=.35+hs(i,3)*.4,c=t==='F'?[.22,.4,.2]:C.grass;m.box(null,x-.04,0,z-.04,x+.04,h,z+.04,c);m.box(null,x+.08,0,z+.02,x+.14,h*.75,z+.08,c);m.box(null,x-.14,0,z+.05,x-.08,h*.8,z+.11,c);}
+    /* bigmap: Bäume, Büsche und Gras zeichnet jetzt HOOK.statChunk (nur die Felder in deiner Nähe) */
     /* Schilf an den Teichen */
-    for(const p of[[4,32,12,40],[4,48,12,56]])for(let i=0;i<10;i++){const x=p[0]-.3+hs(i,p[1])*(p[2]-p[0]+.6),z=i%2?p[1]-.35:p[3]+.35;m.box(null,x-.04,0,z-.04,x+.04,1.1+hs(i,9)*.5,z+.04,[.5,.62,.3]);}
+    const hs=(a,b)=>{const v=Math.sin(a*12.9898+b*78.233)*43758.5453;return v-Math.floor(v);};
+    for(const p of[[OX+4,OZ+32,OX+12,OZ+40],[OX+4,OZ+48,OX+12,OZ+56]])for(let i=0;i<10;i++){const x=p[0]-.3+hs(i,p[1]-OZ)*(p[2]-p[0]+.6),z=i%2?p[1]-.35:p[3]+.35;m.box(null,x-.04,0,z-.04,x+.04,1.1+hs(i,9)*.5,z+.04,[.5,.62,.3]);}
     try{const c=api.cave;if(c&&c.stat)c.stat(m,w);}catch(e){err(e);}
+  });
+  /* bigmap: Felder der großen Welt. Bäume, Büsche, Gras, Blumen und die Berg-Gipfel auf den Fels-Kacheln, nur für das Feld x0..x1, z0..z1 */
+  const BK=new Map(),bkKey=(x,z)=>Math.floor(x/32)*4096+Math.floor(z/32);
+  const bk=(list,k)=>{for(const t of list){const key=bkKey(t[0],t[1]);let b=BK.get(key);if(!b)BK.set(key,b={t:[],f:[],b:[]});b[k].push(t);}};
+  bk(TREES,'t');bk(FTREES,'f');bk(BUSHES,'b');
+  HOOK.statChunk.push((m,w,x0,z0,x1,z1,lod)=>{
+    if(!inWorld())return;try{
+    m.fm=55;                                               // ohne Unterseiten (liegen auf dem Boden)
+    const b=BK.get(bkKey(x0+1,z0+1));
+    if(b){for(const t of b.t){const [x,z]=t;m.box(null,x-.3,0,z-.3,x+.3,2.3,z+.3,C.trunk);m.box(null,x-1.5,2,z-1.5,x+1.5,3.6,z+1.5,C.leaf);m.box(null,x-1,3.6,z-1,x+1,4.4,z+1,C.leaf2);}
+      for(const t of b.f){const [x,z]=t,s=.85+hh(x,z)*.35,sn=inSnow(x,z);m.box(null,x-.32,0,z-.32,x+.32,3*s,z+.32,C.dtrunk);m.box(null,x-1.6,2.4*s,z-1.6,x+1.6,4*s,z+1.6,C.dleaf);m.box(null,x-1.15,4*s,z-1.15,x+1.15,5.4*s,z+1.15,sn?[.85,.88,.92]:C.dleaf2);m.box(null,x-.6,5.4*s,z-.6,x+.6,6.4*s,z+.6,C.dleaf);}
+      for(const t of b.b){const [x,z]=t;m.box(null,x-.9,0,z-.7,x+.9,.9,z+.7,C.bush);m.box(null,x-.5,.5,z-.9,x+.6,1.15,z+.5,C.bush2);m.box(null,x+.2,0,z-.2,x+1.3,.7,z+.9,C.bush2);}}
+    /* Gras und Blumen (etwa eins auf 30 Blöcke wie vorher) */
+    const hs=(a,b)=>{const v=Math.sin(a*12.9898+b*78.233)*43758.5453;return v-Math.floor(v);};
+    if(!lod)for(let i=0;i<34;i++){const x=x0+hs(i+x0,z0+1)*32,z=z0+hs(i+z0,x0+2)*32,t=tileOf(x,z);if((t!=='G'&&t!=='F')||onRoad(x,z)||inHouse(x,z)||inShop(x,z)||(api.shade&&api.shade(x,z))||(api.keepFree&&api.keepFree(x,z)))continue;
+      const h=.35+hs(i,z0+3)*.4,c=t==='F'?[.22,.4,.2]:C.grass;m.box(null,x-.04,0,z-.04,x+.04,h,z+.04,c);m.box(null,x+.08,0,z+.02,x+.14,h*.75,z+.08,c);m.box(null,x-.14,0,z+.05,x-.08,h*.8,z+.11,c);
+      if(t==='G'&&i%5===0){const fc=[[1,.85,.2],[.95,.3,.35],[.95,.95,1],[.7,.45,.95]][i%4];m.box(null,x+.25,0,z-.2,x+.31,h+.1,z-.14,[.3,.55,.22]);m.box(null,x+.18,h+.1,z-.27,x+.38,h+.22,z-.07,fc);}}
+    /* Berg-Gipfel auf den Fels-Kacheln: je weiter weg vom Weg, desto höher (Vorschlag: bis etwa 26 Blöcke). Oben Schnee in den Schneebergen */
+    const c0=Math.floor(x0/TL),r0=Math.floor(z0/TL);
+    for(let r=r0;r<r0+8;r++)for(let c=c0;c<c0+8;c++){if(getT(c,r)!=='H'||inCave((c+.5)*TL,(r+.5)*TL))continue;const d=HD[r*MAPW+c];if(d<2&&hh(c,r)<.55)continue;
+      if(r>=0&&r<=21&&c>=33&&c<=48)continue;                 // über der Höhle flach (Decke)
+      const x=c*TL,z=r*TL,n=vn(x,z,22),hgt=4+Math.min(d,9)*2.4*(.55+n)+hh(c+3,r)*3,sn=z<SNOW_Z+10&&x>230||hgt>18,
+        rk=[.5+.08*n,.5+.08*n,.53+.08*n],cap=sn?[1.15,1.17,1.22]:[.42,.47,.36];
+      const i0=hh(c,r+7)*.6,i1=hh(c+5,r)*.6;
+      m.box(null,x+i0*.3,4,z+i1*.3,x+TL-i1*.3,hgt*.7,z+TL-i0*.3,rk,1,G.T_STEIN);
+      m.box(null,x+.4+i0,hgt*.7,z+.4+i1,x+TL-.4-i1,hgt,z+TL-.4-i0,sn?cap:rk,1,sn?undefined:G.T_STEIN);
+      if(hgt>12)m.box(null,x+1.2+i0,hgt,z+1.2+i1,x+TL-1.2-i1,hgt+2.2,z+TL-1.2-i0,sn?cap:[.46,.46,.5],1,sn?undefined:G.T_STEIN);}
+    }catch(e){err(e);}
+    m.fm=undefined;
   });
   HOOK.solids.push((add,world)=>{
     if(world!==idx)return;const op={opaque:true},H=HOUSE,SP=SHOP;
     add(H.x0,H.z0,H.x1,H.z0+.4,3.4,op);add(H.x0,H.z0,H.x0+.4,H.z1,3.4,op);add(H.x1-.4,H.z0,H.x1,H.z1,3.4,op);add(H.x0,H.z1-.4,H.door[0]-1,H.z1,3.4,op);add(H.door[0]+1,H.z1-.4,H.x1,H.z1,3.4,op);
-    add(7,5,9.6,7.6,.7);add(14,5.8,16.4,7.8,.9);
+    add(OX+7,OZ+5,OX+9.6,OZ+7.6,.7);add(OX+14,OZ+5.8,OX+16.4,OZ+7.8,.9);
     add(SP.x0,SP.z0,SP.x1,SP.z0+.4,3.4,op);add(SP.x0,SP.z1-.4,SP.x1,SP.z1,3.4,op);add(SP.x0,SP.z0,SP.x0+.4,SP.z1,3.4,op);add(SP.x1-1,SP.z0+.4,SP.x1+.1,SP.z1-.4,1.17);
     add(EXIT.x-.6,EXIT.z-.4,EXIT.x+.6,EXIT.z+.4,1.8);
     for(const t of TREES)add(t[0]-.32,t[1]-.32,t[0]+.32,t[1]+.32,5);
@@ -895,9 +1057,13 @@ body.touch #hcwP .go{display:none}
       else if(item==='messer'||item==='stick'||item==='bogen'){r.wp[item]=!!n;if(item==='bogen'&&r.quiver<1){r.quiver=1;r.arrows=CFG.QUIVER[1];}if(inWorld())applyHot(item);}
       else if(item==='pfeile'||item==='arrows')r.arrows=Math.max(0,r.arrows+n);else if(item==='tasche')r.quiver=clamp(n,0,2);hudT=0;return r;},
     setTime,applyHot,moreWp:[],   // applyHot/moreWp: für mods/hcmehr2.js (Werkbank-Waffen in die Leiste)
-    tp(ort){const T={haus:[START.x,START.z,START.yaw],shop:[SHOP.cx+1.2,SHOP.cz,-Math.PI/2],teich:[14,36,-Math.PI/2],fluss:[90,22,0],wald:[96,64,Math.PI/2],
-      t1:[60,42.5,0],t2:[89.5,76,-Math.PI/2],t3:[122,57,Math.PI/2],t4:[122,74.8,Math.PI],t5:[112,74,0],hoehle:[123.5,67.25,Math.PI/2],baum:[TREES[0][0],TREES[0][1]+2,0],stein:[EXIT.x,EXIT.z+2,0]};
+    tp(ort){const T={haus:[START.x,START.z,START.yaw],shop:[SHOP.cx+1.2,SHOP.cz,-Math.PI/2],teich:[OX+14,OZ+36,-Math.PI/2],fluss:[OX+90,OZ+22,0],wald:[OX+96,OZ+64,Math.PI/2],
+      t1:[OX+60,OZ+42.5,0],t2:[OX+89.5,OZ+76,-Math.PI/2],t3:[210.5,454.5,0],t4:[98,111.8,0],t5:[541,347.5,0],hoehle:[99.5,99.25,Math.PI/2],baum:[TREES[0][0],TREES[0][1]+2,0],stein:[EXIT.x,EXIT.z+2,0],
+      /* bigmap: neue Orte */
+      stadt:[528,428,0],militaer:[752,276,Math.PI/2],hof:[226,512,0],see:[748,668,Math.PI],insel:[761,730,Math.PI],schnee:[566,140,0],huette:[601,92,0],dunkelwald:[230,700,Math.PI],tanke:[606,546,0]};
       const t=T[ort];if(t){placeP(t[0],t[1],t[2]);return true;}try{const c=api.cave;if(c&&c.tp)return c.tp(ort);}catch(e){err(e);}return false;},
-    setBody};
+    setBody,
+    /* bigmap: große Karte (Daten für hchoehle, hcextra, hcmehr1 bis 3, hcmp und hcorte) */
+    OX,OZ,TL,MAPW,MAPH,SITES,ROADS,SNOWROAD,HD,SNOW_Z,inSnow,snowAt,groundOk,tileOf,getT,hh,vn,walkable,freeSpot,drink:()=>drink(),keepFree:null,chestHint:null};
   G.shared.hcwelt=api;
 });

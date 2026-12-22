@@ -199,12 +199,12 @@ body.touch .qbar .qs{width:44px;height:44px;background-size:28px 28px}
   mb.innerHTML='<div class="panel"><h2>Karte</h2><p class="sub" id="qmSub"></p><div id="qmWrap"><canvas id="qmCv" width="864" height="360"></canvas><div id="qmLock" hidden></div></div><div class="btns"><button class="big" type="button" data-q="close">Weiterspielen</button><button class="ghost" type="button" data-q="clear">Markierung löschen</button></div></div>';
   document.body.appendChild(mb);
   const qcv=$('qmCv'),qcx=qcv.getContext('2d');let mapBack=null;
-  const MW=()=>G.WX/G.TILE*6,MH=()=>G.WZ/G.TILE*6;   // Größe der Minikarte in Pixeln
+  const MW=()=>G.BIG?G.WX/G.TILE*1.6:G.WX/G.TILE*6,MH=()=>G.BIG?G.WZ/G.TILE*1.6:G.WZ/G.TILE*6;   // Größe der Minikarte in Pixeln (bigmap: große Welt kleiner, sonst zu riesig)
   function mapSize(){const touch=G.touch,aw=Math.min(window.innerWidth-(touch?24:60),980),ah=window.innerHeight-(touch?84:210),k=Math.max(1,Math.min(aw/MW(),ah/MH()));
-    qcv.style.width=Math.floor(MW()*k)+'px';qcv.style.height=Math.floor(MH()*k)+'px';qcv.width=MW()*3;qcv.height=MH()*3;}
+    qcv.style.width=Math.floor(MW()*k)+'px';qcv.style.height=Math.floor(MH()*k)+'px';qcv.width=Math.round(MW()*(G.BIG?2.5:3));qcv.height=Math.round(MH()*(G.BIG?2.5:3));$('qmWrap').style.width=G.BIG?qcv.style.width:'';}   /* bigmap: quadratische Karte in die Mitte */
   function mapDraw(){if(mb.hidden)return;const has=!!S().maps[S().world];$('qmLock').hidden=has;
     if(!has){$('qmLock').textContent='Für diese Welt hast du noch keine Karte. Es gibt sie im Shop.';qcx.fillStyle='#1b241e';qcx.fillRect(0,0,qcv.width,qcv.height);return;}
-    qcx.imageSmoothingEnabled=false;try{qcx.drawImage($('mini'),0,0,qcv.width,qcv.height);}catch(e){}
+    qcx.imageSmoothingEnabled=false;try{if(G.BIG&&G.miniFull)G.miniFull(qcx,qcv.width,qcv.height);else qcx.drawImage($('mini'),0,0,qcv.width,qcv.height);}catch(e){}   /* bigmap: die kleine Karte zeigt nur einen Ausschnitt, hier die ganze Welt */
     const m=markGet();if(m){const k=qcv.width/G.WX,x=m.x*k,z=m.z*k;qcx.strokeStyle='#ff4fc3';qcx.lineWidth=3;qcx.beginPath();qcx.arc(x,z,14+3*Math.sin(G.time*4),0,6.283);qcx.stroke();}}
   function mapSub(){$('qmSub').textContent=markGet()?'Tippe auf die Markierung, um sie zu löschen, oder woanders hin, um sie zu versetzen.':(G.touch?'Tippe':'Klick')+' auf die Karte: Dort kommt deine Markierung hin. „Was jetzt?“ zeigt dir dann den Weg.';
     mb.querySelector('[data-q="clear"]').hidden=!markGet();}

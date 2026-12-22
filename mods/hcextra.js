@@ -94,7 +94,7 @@ MVZ.mod('hcextra',function(G){
   const remotes=()=>!!(G.NET&&G.NET.remotes&&G.NET.remotes.length);
   const guest=()=>{try{return HC.guestHere();}catch(e){return false;}};
   const inShop=(x,z)=>{const s=HC.SHOP;return x>s.x0&&x<s.x1&&z>s.z0&&z<s.z1;};
-  const outside=()=>!HC.inCave(P.x,P.z)&&!HC.inHouse(P.x,P.z)&&!inShop(P.x,P.z);
+  const outside=()=>!HC.inCave(P.x,P.z)&&!HC.inHouse(P.x,P.z)&&!inShop(P.x,P.z)&&!(HC.shade&&HC.shade(P.x,P.z));   /* hcmehr3: HC.shade = unter Dach in den verlassenen Orten */
   const runIn=()=>!!(G.keys.ShiftLeft||G.keys.ShiftRight||(MVZ.joy&&MVZ.joy.run));
   const today=()=>{const t=new Date();return t.getDate()+'.'+(t.getMonth()+1)+'.'+t.getFullYear();};
   const mmss=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
@@ -102,7 +102,7 @@ MVZ.mod('hcextra',function(G){
   /* ================= Fundstellen: Büsche (Holz), Steine, Kräuter ================= */
   const tileM=(x,z)=>{const row=HC.MAP[Math.floor(z/4)];return row?row[Math.floor(x/4)]:'';};
   function spotOk(x,z,taken){
-    const t=tileM(x,z);if(t!=='G'&&t!=='F')return false;if(x<4||z<4||x>124||z>76)return false;
+    const t=tileM(x,z);if(t!=='G'&&t!=='F'&&t!=='N')return false;if(x<4||z<4||x>HC.MAPW*HC.TL-4||z>HC.MAPH*HC.TL-4||HC.inCave(x,z))return false;   /* bigmap: ganze Karte, auch Schnee (G.WX gilt erst in der Welt) */
     for(const r of HC.ROAD)if(x>r[0]-1.6&&x<r[2]+1.6&&z>r[1]-1.6&&z<r[3]+1.6)return false;
     const H=HC.HOUSE,S=HC.SHOP;if(x>H.x0-2&&x<H.x1+2&&z>H.z0-2&&z<H.z1+4)return false;if(x>S.x0-2&&x<S.x1+4&&z>S.z0-2&&z<S.z1+2)return false;
     for(const l of[HC.TREES,HC.FTREES,HC.BUSHES||[],taken])for(const p of l)if(hyp(p[0]-x,p[1]-z)<2.6)return false;
@@ -112,8 +112,10 @@ MVZ.mod('hcextra',function(G){
   function place(list,taken){const out=[];for(const p of list){let got=null;
     for(let k=0;k<14&&!got;k++){const a=k*2.1,d=k?1+k*.45:0,x=p[0]+Math.cos(a)*d,z=p[1]+Math.sin(a)*d;if(spotOk(x,z,taken.concat(out)))got=[+x.toFixed(1),+z.toFixed(1)];}
     if(got)out.push(got);}return out;}
-  const STONES=place([[18,46],[26,58],[40,22],[50,72],[66,14],[72,54],[88,30],[96,48],[110,22],[118,44],[36,64],[14,66],[60,28]],[]);
-  const HERBS=place([[20,36],[24,52],[32,16],[44,52],[56,36],[62,64],[80,26],[92,56],[104,74],[116,30],[10,42],[28,74]],STONES);
+  /* bigmap: alte Stellen um die Heimat verschoben (Reihenfolge bleibt wegen Spielstand), dazu neue Stellen in den neuen Gegenden */
+  const SHF=l=>l.map(p=>[p[0]+(HC.OX||0),p[1]+(HC.OZ||0)]); /* bigmap */
+  const STONES=place(SHF([[18,46],[26,58],[40,22],[50,72],[66,14],[72,54],[88,30],[96,48],[110,22],[118,44],[36,64],[14,66],[60,28]]).concat([[300,220],[250,300],[340,470],[520,214],[640,300],[700,420],[880,520],[520,700],[380,880],[180,700],[560,160],[650,118],[470,140],[720,200],[150,380],[900,700]]),[]); /* bigmap */
+  const HERBS=place(SHF([[20,36],[24,52],[32,16],[44,52],[56,36],[62,64],[80,26],[92,56],[104,74],[116,30],[10,42],[28,74]]).concat([[260,760],[200,820],[300,860],[320,600],[160,600],[700,600],[860,860],[600,900],[360,500],[880,420]]),STONES); /* bigmap */
   const BUSH=HC.BUSHES||[];
   const RES={b:{list:BUSH,key:'holz',c:CFG.WOOD,name:'Holz',none:'Hier sind gerade keine Äste mehr. Sie wachsen nach.'},
     s:{list:STONES,key:'stein',c:CFG.STONE,name:'Steine',none:'Hier liegen gerade keine Steine mehr.'},
@@ -149,7 +151,7 @@ MVZ.mod('hcextra',function(G){
     for(const d of[2.2,1.6,2.8,1.2]){const x=P.x+fx*d,z=P.z+fz*d;if(placeOk(kind,x,z))return[x,z];}
     return null;}
   function placeOk(kind,x,z){
-    const t=G.tileAt(x,z);if(!(t==='G'||t==='F'||(t==='C'&&kind!=='feuer')))return false;
+    const t=G.tileAt(x,z);if(!(t==='G'||t==='F'||t==='N'||(t==='C'&&kind!=='feuer')))return false;   /* bigmap: auch im Schnee */
     if(HC.inHouse(x,z)||inShop(x,z))return false;if(kind==='feuer'&&HC.inCave(x,z))return false;
     const p={x,y:0,z};G.collide(p,kind==='feuer'?1.05:.5,true);if(hyp(p.x-x,p.z-z)>.05)return false;
     const x0=X();for(const f of x0.fires)if(hyp(f.x-x,f.z-z)<(kind==='feuer'?4:1.8))return false;
@@ -288,13 +290,14 @@ body.touch #hxBox .ch{gap:3px;margin-bottom:4px}body.touch #hxBox .ch span{paddi
   function vRec(A){const d=D(),r=HC.data().run||HC.newRun(),b=best();
     let h='<p>Jetzt: <span class="big">Tag '+r.day+'</span> &nbsp; Bester Lauf: <span class="big">'+tage(b.day)+'</span>'+(b.date?' <small>('+G.esc(b.date)+')</small>':'')+'</p>';
     h+='<p>Zombies in diesem Lauf: '+(r.kills|0)+' · Tode bisher: '+(HC.data().deaths|0)+'</p>';
-    if(d.runs.length){h+='<div class="gp">LETZTE LÄUFE</div><table>';for(const e of d.runs)h+='<tr><td>'+G.esc(e.date||'')+'</td><td>'+tage(e.day|0)+'</td><td>'+(e.kills|0)+' Zombies</td></tr>';h+='</table>';}
+    try{const M=SH.hcmp;if(M&&M.recHtml)h+=M.recHtml()||'';}catch(e){err(e);}   /* hcmp: Spielart, Tode im Lauf, Ein-Leben-Rekord */
+    if(d.runs.length){h+='<div class="gp">LETZTE LÄUFE</div><table>';for(const e of d.runs)h+='<tr><td>'+G.esc(e.date||'')+'</td><td>'+tage(e.day|0)+'</td><td>'+(e.kills|0)+' Zombies'+(e.one?' · Ein Leben':'')+'</td></tr>';h+='</table>';}
     else h+='<p><small>Noch keine Läufe zu Ende. Wie viele Tage schaffst du?</small></p>';
     return{title:'Rekord-Tafel',html:h,foot:A('Fertig',null,{close:true})};}
   function openRec(){if(bxOpen){view=vRec;bxMsg='';return true;}return open(vRec);}
 
   /* ================= Rekord-Tafel im Haus ================= */
-  const BOARD={x0:10.4,x1:14,y0:1.05,y1:2.95,z:4.4,ix:12.2,iz:5.5};
+  const BOARD={x0:10.4+(HC.OX||0),x1:14+(HC.OX||0),y0:1.05,y1:2.95,z:4.4+(HC.OZ||0),ix:12.2+(HC.OX||0),iz:5.5+(HC.OZ||0)};   /* bigmap: Haus verschoben */
   const FONT={0:'111101101101111',1:'010110010010111',2:'111001111100111',3:'111001111001111',4:'101101111001001',5:'111100111001111',6:'111100111101111',7:'111001010010010',8:'111101111101111',9:'111101111001111'};
   function digits(dyn,s,x,y,z,px,col){for(const ch of String(s)){const f=FONT[ch];if(f)for(let i=0;i<15;i++)if(f[i]==='1'){const cx=x+(i%3)*px,cy=y-Math.floor(i/3)*px;dyn.box(null,cx,cy-px,z,cx+px,cy,z+.03,col);}x+=px*4;}}
 
@@ -310,7 +313,7 @@ body.touch #hxBox .ch{gap:3px;margin-bottom:4px}body.touch #hxBox .ch span{paddi
     return out;});
 
   /* ================= Hardcore-Welt-Haken ================= */
-  HC.onDrink=()=>{if(Math.random()<CFG.DIRTY)makeSick('aus dem '+(P.x>60?'Fluss ':'Teich '));};
+  HC.onDrink=()=>{if(HC.cleanWater)return;if(Math.random()<CFG.DIRTY)makeSick('aus dem '+(G.BIG?'Wasser ':P.x>60?'Fluss ':'Teich '));};   /* bigmap: Brunnen am Hof ist sauber (HC.cleanWater), viele Gewässer */
   HC.onChest=c=>{
     const x=X();x.schnur+=CFG.STRING;
     const d=D(),i=PAGE_OF[c.id];let pageTxt='';
@@ -542,7 +545,7 @@ body.touch #hxRow .tx{flex:0 0 auto;font-size:10.5px;white-space:nowrap;backgrou
   HOOK.render.push((dyn,dynT)=>{
     if(!inW())return;const x=X(),r=HC.run(),t=G.time,near=(a,b,d)=>Math.abs(a-P.x)<d&&Math.abs(b-P.z)<d;
     /* Fundstellen */
-    if(P.x<132){
+    if(!HC.inCave(P.x,P.z)){   /* bigmap */
       BUSH.forEach((b,i)=>{if(!near(b[0],b[1],45)||!resReady('b',i))return;const m=M.mul(M.tr(b[0]+.2,1.05,b[1]-.2),M.ry(i));dyn.box(m,-.5,-.03,-.03,.5,.03,.03,CW);dyn.box(M.mul(m,M.ry(1.1)),-.4,-.03,-.03,.4,.03,.03,CW2);});
       STONES.forEach((s,i)=>{if(!near(s[0],s[1],50))return;const on=resReady('s',i),x0=s[0],z0=s[1];
         dyn.box(null,x0-.55,0,z0-.4,x0+.05,.32,z0+.15,CS2);if(on){dyn.box(null,x0-.1,0,z0-.1,x0+.5,.42,z0+.45,CS);dyn.box(null,x0-.35,.3,z0-.2,x0+.05,.55,z0+.15,CS);}});
@@ -568,7 +571,7 @@ body.touch #hxRow .tx{flex:0 0 auto;font-size:10.5px;white-space:nowrap;backgrou
         for(const s of[-1,1])dyn.box(null,tr.x+cx*s-.06,0,tr.z+cz*s-.06,tr.x+cx*s+.06,.55,tr.z+cz*s+.06,CW);
         const m=M.mul(M.tr(tr.x,.32,tr.z),M.ry(Math.PI/2-a));dyn.box(m,-.018,-.018,-L,.018,.018,L,[.92,.88,.7]);}}
     /* Rekord-Tafel im Haus */
-    if(near(12,8,30)){const B=BOARD,z0=B.z+.02;
+    if(near(12+(HC.OX||0),8+(HC.OZ||0),30)){const B=BOARD   /* bigmap */,z0=B.z+.02;
       dyn.box(null,B.x0-.08,B.y0-.08,B.z,B.x1+.08,B.y1+.08,B.z+.06,CW2);dyn.box(null,B.x0,B.y0,B.z+.06,B.x1,B.y1,B.z+.08,[.14,.22,.16]);
       const b=best(),px=.075;
       /* Krone und bester Lauf (gelb), Sonne und jetziger Tag (weiß) */

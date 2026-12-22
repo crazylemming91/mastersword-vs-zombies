@@ -22,7 +22,7 @@ MVZ.mod('hcmehr2',function(G){
   /* ================= Werte (alles Vorschlag) ================= */
   const CFG={
     /* 1. Hund */
-    DOG:{home:[28,38],     // hier streunt er herum
+    DOG:{home:[28+(HC.OX||0),38+(HC.OZ||0)],   /* bigmap: Haus-Gegend verschoben */     // hier streunt er herum
       feed:2,              // so oft füttern, bis er dir folgt
       speed:7.6,           // so schnell läuft er (du rennst 7,2)
       follow:2.4,          // Abstand hinter dir
@@ -34,7 +34,7 @@ MVZ.mod('hcmehr2',function(G){
       herb:100,            // alle 100 s sucht er ein Kraut
       herbR:40},           // so weit sucht er
     /* 2. Werkbank. Material aus mods/hcextra.js */
-    BENCH:{x:20.4,z:7.1},
+    BENCH:{x:20.4+(HC.OX||0),z:7.1+(HC.OZ||0)},   /* bigmap */
     CRAFT:{speer:{holz:3,stein:1,schnur:1},axt:{holz:2,stein:3,schnur:1},schild:{holz:4,schnur:1},angel:{holz:2,schnur:2}},
     WP:{speer:{name:'Speer',dmg:45,cd:.8,reach:4.3,cone:.8,push:.9},          // weit, aber schmal zielen
         axt:{name:'Steinaxt',dmg:130,cd:1.25,reach:2.5,cone:.5,push:1.3}},     // viel Schaden, langsam
@@ -126,6 +126,7 @@ body.touch #hm2Box .grid{display:grid;grid-template-columns:1fr 1fr;gap:0 6px}bo
 body.touch .hm2Md{width:24px;height:24px;font-size:11px;border-width:2px}body.touch #hm2Box .st{font-size:10px}body.touch #hm2Box .hint{display:none}
 `);
   let bx=null,bxOpen=false,bxFrom=false,acts=[],view=null,bxMsg='';
+  const BENCHX=[];   /* hcmehr3: Haken addBench(fn) für weitere Werkbank-Zeilen */
   function root(){if(bx)return bx;bx=document.createElement('div');bx.id='hm2Box';bx.hidden=true;bx.innerHTML='<div class="bx"></div>';document.body.appendChild(bx);
     const stop=e=>e.stopPropagation();for(const ev of['mousedown','mouseup','touchstart','touchend','touchmove','pointerdown','pointerup','contextmenu','wheel'])bx.addEventListener(ev,stop);
     bx.addEventListener('click',e=>{e.stopPropagation();const b=e.target.closest('button');if(!b||b.disabled)return;e.preventDefault();const a=acts[+b.dataset.x];if(!a)return;
@@ -170,6 +171,7 @@ body.touch .hm2Md{width:24px;height:24px;font-size:11px;border-width:2px}body.to
     let h='<div class="ch"><span>Holz <b>'+x.holz+'</b></span><span>Steine <b>'+x.stein+'</b></span><span>Schnur <b>'+x.schnur+'</b></span></div><div class="grid">';
     for(const k of['speer','axt','schild','angel']){const hv=have(k);
       h+=row(CRN[k]+(hv?' (hast du)':''),costTxt(k)+'. '+CRT[k],A('Bauen',()=>craft(k),{dis:!!craftWhy(k)}),hv?'ok':'');}
+    for(const f of BENCHX)try{h+=f(A,row)||'';}catch(e){err(e);}   /* hcmehr3: weitere Zeilen (Reparieren, Kleidung) */
     h+='</div><p class="hint"><small>Holz: an Büschen. Steine: graue Haufen. Schnur: in Truhen.</small></p>';
     return{title:'Werkbank',html:h,foot:A('Fertig',null,{close:true})};}
   function openBench(){return open(vBench);}
@@ -242,7 +244,7 @@ body.touch #hm2Fish{font-size:12px;padding:4px 6px;top:12%;left:43%;width:25vw}b
     h.fisch--;h.bfisch++;beep(300,.2,'sawtooth',.02,200);return 'Fisch gebraten! Er gibt +'+CFG.FISH.fried.food+' Essen.';}
   function waterBox(){open(A=>{const h=H();
     const html='<p>Hier kannst du angeln oder trinken.</p>'+row('Angeln','Warten, bis es beißt. Dann schnell ziehen! Du hast '+h.fisch+(h.fisch===1?' Fisch.':' Fische.'),A('Angeln',()=>{const m=startFish();if(m)say(m);},{close:true}))+
-      row('Trinken','Wasser direkt aus dem '+(P.x>60?'Fluss':'Teich')+'. Es kann schmutzig sein.',A('Trinken',drinkHere,{close:true}));
+      row('Trinken','Wasser direkt von hier. Es kann schmutzig sein.'   /* bigmap: viele Gewässer */,A('Trinken',drinkHere,{close:true}));
     return{title:'Am Wasser',html,foot:A('Fertig',null,{close:true,alt:true})};});}
   /* Trinken über den Trink-Punkt von hcwelt.js (unser Punkt kurz aus) */
   function drinkHere(){const it=IT.water;if(!it)return;const r0=it.r;it.r=-1;try{const o=G.getInteract();if(o&&o.id==='hcw-drink'&&o.use)o.use(o);else say('Hier ist kein Wasser.');}catch(e){err(e);}finally{it.r=r0;}}
@@ -507,6 +509,7 @@ body.touch #hm2Row{margin-top:3px;gap:3px;font-size:10px}body.touch #hm2Row span
   HOOK.start.push(()=>{dc=null;fish=null;lastRun=null;closeBox();fishDraw();});
 
   /* ================= Für Tests ================= */
-  G.shared.hcmehr2={CFG,GOALS,data:D,H,dog,feedDog,callDog,stayDog,craft,craftWhy,openBench,startFish,pull,eatFish,fryFish,waterBox,infect,cure,infLv,checkGoals,openGoals,closeBox,
+  G.shared.hcmehr2={addBench(f){BENCHX.push(f);},   /* hcmehr3 */
+    CFG,GOALS,data:D,H,dog,feedDog,callDog,stayDog,craft,craftWhy,openBench,startFish,pull,eatFish,fryFish,waterBox,infect,cure,infLv,checkGoals,openGoals,closeBox,
     get fish(){return fish;},get boxOpen(){return bxOpen;},IT};
 });

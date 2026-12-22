@@ -45,21 +45,25 @@ MVZ.mod('hcmehr1',function(G){
       chance:1,                    // jeden Spieltag eine Nachricht
       land:20,                     // am nächsten Morgen 20 s nach Sonnenaufgang
       h:40,fall:3.2,               // Start in 40 Blöcken Höhe, 3,2 Blöcke pro Sekunde (gut 12 s Flug)
-      gone:30},                    // offene Kiste verschwindet nach 30 s
+      gone:30,                     // offene Kiste verschwindet nach 30 s /* bigmap */
+      near:[40,170]},              // bigmap: die Kiste landet 40 bis 170 Blöcke vom Haus weg
     RADIOBOX:{pflaster:2,verband:1,apfel:3,pfeile:10,holz:3},
     CRATES:3                       // höchstens 3 Kisten gleichzeitig
   };
 
   /* ================= Haus: Tür und Fenster ================= */
-  const H=HC.HOUSE,DX=H.door[0];
+  const H=HC.HOUSE,DX=H.door[0],OX=HC.OX||0,OZ=HC.OZ||0;   /* bigmap: Haus ist um OX/OZ verschoben */
   const OP=[
     {id:'tuer',name:'Tür',max:3,cx:DX,cz:H.z1-.2,ox:DX,oz:H.z1+1.3,ix:DX,iz:H.z1-1.5,w:.32},
-    {id:'fl',name:'linkes Fenster',max:2,cx:H.x0+.2,cz:10.2,ox:H.x0-1.2,oz:10.2,ix:H.x0+1.4,iz:10.2,w:.18},
-    {id:'fr',name:'rechtes Fenster',max:2,cx:H.x1-.2,cz:10.2,ox:H.x1+1.2,oz:10.2,ix:H.x1-1.4,iz:10.2,w:.18}];
+    {id:'fl',name:'linkes Fenster',max:2,cx:H.x0+.2,cz:OZ+10.2,ox:H.x0-1.2,oz:OZ+10.2,ix:H.x0+1.4,iz:OZ+10.2,w:.18}, /* bigmap */
+    {id:'fr',name:'rechtes Fenster',max:2,cx:H.x1-.2,cz:OZ+10.2,ox:H.x1+1.2,oz:OZ+10.2,ix:H.x1-1.4,iz:OZ+10.2,w:.18}]; /* bigmap */
   const OPI={};for(const o of OP)OPI[o.id]=o;
-  const BED={x:8.3,z:8.6},RADIO={x:15.25,z:8.5},HCX=(H.x0+H.x1)/2,HCZ=(H.z0+H.z1)/2;
+  const BED={x:OX+8.3,z:OZ+8.6},RADIO={x:OX+15.25,z:OZ+8.5}   /* bigmap */,HCX=(H.x0+H.x1)/2,HCZ=(H.z0+H.z1)/2;
   const LAND=[['beim Haus',12,9],['beim Shop',7,23],['bei den Teichen',6,44],['am Fluss',100,12],['am Waldrand',96,48],['bei der Truhe in der Mitte',60,40],
-    ['bei den Apfelbäumen oben',50,11],['unten auf der Wiese',40,72],['links unten auf der Wiese',16,70],['rechts in der Mitte',112,34]];
+    ['bei den Apfelbäumen oben',50,11],['unten auf der Wiese',40,72],['links unten auf der Wiese',16,70],['rechts in der Mitte',112,34]].map(l=>[l[0],l[1]+OX,l[2]+OZ]) /* bigmap */
+    /* bigmap: neue Gegenden der großen Karte */
+    .concat([['in der verlassenen Stadt',530,330],['beim Militärlager',830,276],['beim Bauernhof',220,470],['am großen See',640,800],['vor den Schneebergen',560,210], /* bigmap */
+      ['bei der Tankstelle',540,520],['im dunklen Wald',230,790],['auf der Wiese im Westen',230,620],['auf der Wiese im Osten',720,560],['auf der Wiese im Norden',400,240]]); /* bigmap */
 
   /* ================= Daten am Lauf ================= */
   function X1(){const r=HC.run();let h=r.hm1;if(!h||typeof h!=='object')h=r.hm1={};
@@ -93,7 +97,7 @@ MVZ.mod('hcmehr1',function(G){
   function addPrint(x,z,yaw,side){const mx=prMax();let p;if(PR.length<mx){p={};PR.push(p);}else{p=PR[prN%mx];}prN=(prN+1)%Math.max(1,mx);
     p.x=x;p.z=z;p.yaw=yaw;p.s=side;p.t=G.time;p.y=Math.max(0,G.groundAt(x,z));}
   const roadAt=(x,z)=>HC.ROAD.some(r=>x>=r[0]&&x<r[2]&&z>=r[1]&&z<r[3]);
-  function grassy(x,z){const t=G.tileAt(x,z);return(t==='G'||t==='F')&&x<128&&!roadAt(x,z)&&!inHouse(x,z);}
+  function grassy(x,z){const t=G.tileAt(x,z);return(t==='G'||t==='F'||t==='N')&&!HC.inCave(x,z)&&!roadAt(x,z)&&!inHouse(x,z);} /* bigmap */
   function tracks(){
     const R=CFG.PRINT.range;
     for(const z of G.zombies){if(!HC.isHc(z)||z.dead||z.dying>0)continue;
@@ -210,22 +214,23 @@ MVZ.mod('hcmehr1',function(G){
     if(!P.sit||!P.sit.hm1){wake('');return;}                       // Laufen oder Springen weckt
     if(HC.isDay){wake('morgen');return;}
     if(P.hurt>.3){wake('hit');return;}
-    const add=dt*(CFG.SLEEP.x-1);r.t=Math.min(CYC(),r.t+add);   // den Tageswechsel macht hcwelt.js im nächsten Bild
+    let hk=null;try{hk=SH.hcmp&&SH.hcmp.sleepK?SH.hcmp.sleepK():null;}catch(e){err(e);}   /* hcmp: im gemeinsamen Lauf nur, wenn alle im Bett liegen */
+    const add=dt*(CFG.SLEEP.x-1)*(hk?hk.k:1);if(!(hk&&hk.noTime))r.t=Math.min(CYC(),r.t+add);   // den Tageswechsel macht hcwelt.js im nächsten Bild
     const MX=HC.CFG.MAX;r.stam=Math.min(MX.stam,r.stam+CFG.SLEEP.stam*dt);
     r.water=Math.max(0,r.water-CFG.SLEEP.water*add);r.food=Math.max(0,r.food-CFG.SLEEP.food*add);
   }
 
   /* ================= 5. Funkgerät und Kisten ================= */
   function freeDrop(near,r0,r1){
-    const ok=(x,z)=>{const t=G.tileAt(x,z);if(t!=='G')return false;if(x<6||z<6||x>122||z>76||roadAt(x,z))return false;
+    const ok=(x,z)=>{const t=G.tileAt(x,z);if(t!=='G')return false;if(x<6||z<6||x>G.WX-6||z>G.WZ-6||roadAt(x,z))return false;   /* bigmap */
       const S=HC.SHOP;if(x>H.x0-2&&x<H.x1+2&&z>H.z0-2&&z<H.z1+3)return false;if(x>S.x0-2&&x<S.x1+3&&z>S.z0-2&&z<S.z1+2)return false;
       for(const l of[HC.TREES,HC.BUSHES||[]])for(const p of l)if(hyp(p[0]-x,p[1]-z)<2.4)return false;
       for(const c of HC.CHESTS)if(hyp(c.x-x,c.z-z)<2.5)return false;
       for(let a=0;a<8;a++)if(G.tileAt(x+Math.cos(a*.785)*2,z+Math.sin(a*.785)*2)==='W')return false;
       const p={x,y:0,z};G.collide(p,.7,true);return hyp(p.x-x,p.z-z)<.05;};
-    for(let k=0;k<60;k++){let x,z;if(near){const a=Math.random()*6.283,d=rnd(r0,r1);x=near[0]+Math.cos(a)*d;z=near[1]+Math.sin(a)*d;}else{x=rnd(8,120);z=rnd(8,74);}
+    for(let k=0;k<60;k++){let x,z;if(near){const a=Math.random()*6.283,d=rnd(r0,r1);x=near[0]+Math.cos(a)*d;z=near[1]+Math.sin(a)*d;}else{const a=Math.random()*6.283,d=rnd(CFG.RADIO.near[0],CFG.RADIO.near[1]);x=HCX+Math.cos(a)*d;z=HCZ+Math.sin(a)*d;}   /* bigmap: Kiste nicht zu weit weg vom Haus */
       if(ok(x,z))return[+x.toFixed(1),+z.toFixed(1)];}
-    return near?[DX+2,H.z1+6]:[60,46];}
+    return near?[DX+2,H.z1+6]:[OX+60,OZ+46];} /* bigmap */
   function whereTxt(x,z){let b=LAND[0],bd=1e9;for(const l of LAND){const d=hyp(l[1]-x,l[2]-z);if(d<bd){bd=d;b=l;}}return b[0];}
   function newMsg(){const h=X1(),r=HC.run(),p=freeDrop(),w=whereTxt(p[0],p[1]);
     h.radio.msg={x:p[0],z:p[1],where:w,day:r.day,heard:false};h.radio.neu=true;
@@ -287,7 +292,7 @@ MVZ.mod('hcmehr1',function(G){
 
   /* ================= 1. Blutmond ================= */
   function bloodSpot(){for(let t=0;t<16;t++){const a=Math.random()*6.283,d=rnd(HC.CFG.SPAWN_R[0],HC.CFG.SPAWN_R[1]),x=P.x+Math.cos(a)*d,z=P.z+Math.sin(a)*d;
-    const tl=G.tileAt(x,z);if(tl!=='G'||x<3||z<3||x>125||z>G.WZ-2||inHouse(x,z)||HC.inForest(x,z))continue;const S=HC.SHOP;if(x>S.x0&&x<S.x1&&z>S.z0&&z<S.z1)continue;
+    const tl=G.tileAt(x,z);if(tl!=='G'||x<3||z<3||x>G.WX-3||z>G.WZ-2||HC.inCave(x,z)||inHouse(x,z)||HC.inForest(x,z))continue;const S=HC.SHOP;if(x>S.x0&&x<S.x1&&z>S.z0&&z<S.z1)continue; /* bigmap */
     const p={x,y:0,z};G.collide(p,.45,true);if(hyp(p.x-x,p.z-z)<.05)return[x,z];}return null;}
   function bloodTick(dt){
     const r=HC.run(),h=X1(),b=isBlood();
@@ -374,6 +379,7 @@ body.touch #hm1Sleep{font-size:13px}body.touch #hm1Sleep .z{font-size:28px}body.
       L.push(['','<span class="ar" style="transform:rotate('+deg+'deg)">▲</span>'+(best.k==='blut'?'Rote Kiste':'Kiste')+(best.st===0?' (fällt)':'')+': <b>'+Math.round(bd)+' m</b>',true]);}
     if(h.radio.msg&&h.radio.msg.heard)L.push(['',tc?'Funk: Kiste morgen früh':'Funk: Kiste kommt morgen früh, '+h.radio.msg.where]);
     else if(h.radio.neu)L.push(['',tc?'Funkgerät piept':'Das Funkgerät im Haus piept']);
+    try{const M=SH.hcmp;if(M&&M.chipLines)for(const l of M.chipLines()||[])L.push(l);}catch(e){err(e);}   /* hcmp: Freund am Boden, Rucksack holen */
     const sig=L.map(l=>l[0]+l[1]).join('|');
     if(sig!==chipSig){chipSig=sig;chipEl.innerHTML=L.map(l=>'<div class="'+l[0]+'">'+(l[2]?l[1]:G.esc(l[1]))+'</div>').join('');}
     const on=L.length>0;if(on!==chipOn){chipOn=on;chipEl.style.display=on?'flex':'none';}
@@ -463,7 +469,7 @@ body.touch #hm1Sleep{font-size:13px}body.touch #hm1Sleep .z{font-size:28px}body.
       if(near(HCX,HCZ,60)){drawBoards(dyn);drawRadio(dyn,dynT);}
       for(const c of X1().crates)if(near(c.x,c.z,90))drawCrate(dyn,dynT,c);
       /* Spuren */
-      if(PR.length&&P.x<134){const L=prLife(),now=G.time,D=CFG.PRINT.draw,night=1-HC.dayness;
+      if(PR.length&&!HC.inCave(P.x,P.z)){   /* bigmap */const L=prLife(),now=G.time,D=CFG.PRINT.draw,night=1-HC.dayness;
         for(const p of PR){const a=now-p.t;if(a>=L||Math.abs(p.x-P.x)>D||Math.abs(p.z-P.z)>D)continue;
           const al=(1-a/L)*(.5+.25*night),s=p.s||1,m=M.mul(M.tr(p.x,p.y+.025,p.z),M.ry(p.yaw));
           dynT.box(m,-.1*s,0,-.04*s,.1*s,.012,.2*s,[.14,.1,.05],al);dynT.box(m,-.08*s,0,-.2*s,.08*s,.012,-.08*s,[.14,.1,.05],al);}}
@@ -471,7 +477,7 @@ body.touch #hm1Sleep{font-size:13px}body.touch #hm1Sleep .z{font-size:28px}body.
   });
 
   /* ================= Für Tests ================= */
-  G.shared.hcmehr1={CFG,OP:OPI,BED,RADIO,X:X1,nail,sleep,wake,sleepWhy,listen,newMsg,dropCrate,openCrate,isBlood,full,prCount,
+  G.shared.hcmehr1={CFG,OP:OPI,BED,RADIO,X:X1,nail,sleep,wake,sleepWhy,listen,newMsg,dropCrate,openCrate,isBlood,full,prCount,syncCrateIt,syncDoor,   /* hcmp: syncCrateIt, syncDoor */
     get prints(){return PR;},get sleeping(){return sleeping;},get door(){return doorS;},get chip(){return chipEl;},get sleepEl(){return sleepEl;},
     get crateIt(){return IT.crates;}};
 });
