@@ -9,7 +9,8 @@
    - Kombos: Feuer auf gefrorene Zombies = Dampf-Explosion. Blitz auf nasse Zombies (Regen oder im Wasser) trifft doppelt.
    - Verbunden mit: elements.js (Feuer/Eis/Blitz gegen Element-Zombies), classes.js (Held Magier: Fokus schneller, Zauber stärker),
      weather.js (Regen = nass), schlag.js (Schlag-Bewegungen für den Stab), todfx.js (Tod-Animation feuer/eis/blitz/magie), mp.js (Mehrspieler).
-   - Hardcore-Welt: nur Feuerball, Eisring, Heil-Licht mit festen Werten. Den Stab gibt es dort nur in Truhe T3 (pro Lauf). Keine Haltbarkeit.
+   - Hardcore-Welt: eigene Magie aus mods/hcmagie.js (hc22, Wunsch 22.12.: Stab in einer zufälligen Truhe, Balkenstücke, Feuerkreis, Meteor, Sternenfeuer, Bumb, Heilen).
+     Ohne hcmagie.js gilt das alte: nur Feuerball, Eisring, Heil-Licht mit festen Werten, Stab in Truhe T3. Keine Haltbarkeit.
    Tasten: K zaubern, Z Zauber wechseln (Linksklick mit dem Stab = Stab-Schlag). Handy: Knöpfe „Zaubern“ und „Wechseln“ rechts über den Pfeilen.
    Alle Zahlen sind Vorschläge (CFG). Für Tests: G.shared.magie */
 MVZ.mod('magie',function(G){
@@ -172,7 +173,9 @@ MVZ.mod('magie',function(G){
     return '';}
   function holdStab(){const id=inHC()?HTOOL:TOOL,S=G.S;let i=S.hot.indexOf(id);if(i<0&&!inHC()){G.giveTool(TOOL);i=S.hot.indexOf(id);}if(i>=0&&S.sel!==i){S.sel=i;if(G.resetSig)G.resetSig();}}
   function anim(seq){try{const s=SH.schlag;if(s&&s.pick)s.pick(seq);}catch(e){}P.swing=.0001;}
+  const HM=()=>{try{return inHC()&&SH.hcmagie&&SH.hcmagie.on?SH.hcmagie:null;}catch(e){return null;}};   /* hc22: Hardcore-Magie (mods/hcmagie.js) übernimmt in der Hardcore-Welt */
   function cast(id){
+    {const hm=HM();if(hm)return hm.cast(id);}   /* hc22 */
     id=id||curSel();
     const w=why(id);
     if(w){if(w!=='x'&&G.time>warnT){say(w);warnT=G.time+1.2;try{G.SND.no();}catch(e){}}return false;}
@@ -256,7 +259,8 @@ MVZ.mod('magie',function(G){
   function addPt(p){const d=D();if(!PATHS.some(x=>x.id===p))return false;if(freePts()<1){say('Du hast keinen freien Skillpunkt. Neue gibt es mit jeder Magie-Stufe.');return false;}
     if(d.sp[p]>=CFG.SP_MAX){say('Dieser Weg ist schon voll.');return false;}d.sp[p]++;try{G.SND.buy();}catch(e){}return true;}
   function select(id){const d=D();if(!avail(id)){if(CFG.SP[id])say(inHC()?'In der Hardcore-Welt gehen nur Feuerball, Eisring und Heil-Licht.':needT(id));return false;}d.sel=id;aimT=0;return true;}
-  function next(dir){const l=list();if(!l.length)return null;const d=D();let i=l.indexOf(d.sel);i=i<0?0:(i+(dir||1)+l.length)%l.length;d.sel=l[i];aimT=0;
+  function next(dir){{const hm=HM();if(hm)return hm.next(dir);}   /* hc22 */
+    const l=list();if(!l.length)return null;const d=D();let i=l.indexOf(d.sel);i=i<0?0:(i+(dir||1)+l.length)%l.length;d.sel=l[i];aimT=0;
     say(CFG.SP[d.sel].name+' · '+cost(d.sel)+' Fokus');beep(700+i*90,.07,'triangle',.04,120);sig='';return d.sel;}
 
   /* ================= Stab: Leiste, Hand, Schlag ================= */
@@ -276,7 +280,8 @@ MVZ.mod('magie',function(G){
     if(n){addF(CFG.HIT*n);D().hits+=n;try{G.SND.hit();}catch(e){}}
   }
   const WOOD=[.5,.32,.16],WOOD2=[.38,.24,.12],GOLD=[.95,.78,.25];
-  function gemCol(){const id=inHC()&&!CFG.HC.only.includes(D().sel)?'feuer':D().sel,c=CFG.SP[id].col,g=.75+.25*Math.sin(G.time*4),low=fokus<cost(id);return low?[c[0]*.45+.2,c[1]*.45+.2,c[2]*.45+.25]:[Math.min(1,c[0]*g+.15),Math.min(1,c[1]*g+.15),Math.min(1,c[2]*g+.15)];}
+  function gemCol(){{const hm=HM();if(hm&&hm.gemCol)return hm.gemCol();}   /* hc22 */
+    const id=inHC()&&!CFG.HC.only.includes(D().sel)?'feuer':D().sel,c=CFG.SP[id].col,g=.75+.25*Math.sin(G.time*4),low=fokus<cost(id);return low?[c[0]*.45+.2,c[1]*.45+.2,c[2]*.45+.25]:[Math.min(1,c[0]*g+.15),Math.min(1,c[1]*g+.15),Math.min(1,c[2]*g+.15)];}
   function handDraw(mesh,m){try{
     mesh.box(m,-.032,-.3,-.032,.032,.74,.032,WOOD);mesh.box(m,-.04,.16,-.04,.04,.22,.04,WOOD2);mesh.box(m,-.04,.48,-.04,.04,.53,.04,WOOD2);
     mesh.box(m,-.075,.72,-.03,-.035,.92,.03,GOLD);mesh.box(m,.035,.72,-.03,.075,.92,.03,GOLD);mesh.box(m,-.03,.72,-.075,.03,.92,-.035,GOLD);mesh.box(m,-.03,.72,.035,.03,.92,.075,GOLD);
@@ -345,7 +350,7 @@ MVZ.mod('magie',function(G){
     giveT-=dt;if(giveT<=0){giveT=2;if(D().stab&&!inHC()&&G.S.hot&&G.S.hot.indexOf(TOOL)<0)G.giveTool(TOOL);wrapAny();}
     /* Zielkreis */
     aimT-=dt;if(aimT<=0){aimT=.1;aimC=null;
-      if(G.state==='play'&&holding()&&owned()&&!inParty()){const id=curSel();
+      if(G.state==='play'&&holding()&&owned()&&!inParty()&&!HM()){const id=curSel();   /* hc22: in der Hardcore-Welt zeichnet hcmagie.js den Zielkreis */
         if(id==='feuer'||id==='meteor'){const t=aimPoint(id);aimC={id,x:t.x,z:t.z,y:t.y,r:radius(id)};}
         else if(id==='eis'||id==='heil')aimC={id,x:P.x,z:P.z,y:gy(P.x,P.z),r:radius(id)||CFG.SP[id].r,me:true};
         else if(id==='kette'){const z=aimZombie(CFG.SP.kette.range,.82)||nearestFront(8);if(z)aimC={id,z0:z,r:.9};}
@@ -444,6 +449,7 @@ body.touch.mg-on #touch #tMg,body.touch.mg-on #touch #tMgW{display:block}
   tw.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(G.state==='play')next(1);});
   let sig='';
   HOOK.hud.push(st=>{try{
+    {const hm=HM();if(hm){document.body.classList.toggle('mg-on',!!hm.hud(st,tb));return;}}   /* hc22: Balkenstücke statt Fokus */
     const on=owned()&&!inParty();document.body.classList.toggle('mg-on',on);
     if(!on)return;
     const mx=fMax(),id=curSel(),c=cost(id),lo=fokus<c||cds[id]>0;
@@ -462,7 +468,8 @@ body.touch.mg-on #touch #tMg,body.touch.mg-on #touch #tMgW{display:block}
   });
 
   /* ================= Inventar: Reiter „Magie“ ================= */
-  function tabHtml(){const d=D(),hc=inHC(),st=d.st,need=CFG.NEED(st);let h='';
+  function tabHtml(){{const hm=HM();if(hm)return hm.tabHtml();}   /* hc22 */
+    const d=D(),hc=inHC(),st=d.st,need=CFG.NEED(st);let h='';
     if(!d.stab&&!hc){h+=G.grp('Magie');
       h+=G.row(false,G.swt('#6fb8ff'),'Noch kein Zauberstab',G.S.level>=CFG.GIFT_LV?'Geh zum alten Zauberer im Lager. Er hat ein Geschenk für dich.':'Ab Level '+CFG.GIFT_LV+' schenkt dir der alte Zauberer im Lager einen Zauberstab.','');
       h+=G.grp('Diese Zauber kannst du lernen');for(const k of IDS){const s=CFG.SP[k];h+=G.row(false,G.swt(s.hex),s.name,s.t+' · '+s.cost+' Fokus · ab Magie-Stufe '+s.st,'');}return h;}
@@ -503,7 +510,7 @@ body.touch.mg-on #touch #tMg,body.touch.mg-on #touch #tMgW{display:block}
 
   /* ================= Für Tests und andere Mods ================= */
   G.shared.magie={CFG,IDS,PATHS,TOOL,HTOOL,data:D,cast,next,select,upgrade,addPt,freePts,giveStab,giveHc,wizardTalk,gainM,setStufe,power,radius,cost,fMax,fRegen,avail,owned,inHC,
-    aimPoint,aimZombie,fall,wet,explode,stabMelee,holdStab,statusAt,
+    aimPoint,aimZombie,fall,wet,explode,stabMelee,holdStab,statusAt,ring,zombiesNear,anim,addFx,   /* hc22: ring, zombiesNear, anim, addFx für mods/hcmagie.js */
     get fokus(){return fokus;},set fokus(v){fokus=clamp(+v||0,0,fMax());},get cds(){return cds;},get fx(){return fx;},get aim(){return aimC;},get shield(){return shieldT;},set shield(v){shieldT=+v||0;},
     resetCd(){for(const k in cds)cds[k]=0;}};
 });

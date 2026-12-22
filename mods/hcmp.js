@@ -310,7 +310,7 @@ MVZ.mod('hcmp',function(G){
       dayMark=r.day;}
     else dayMark=0;}
   /* Teil-Neustart im gemeinsamen Lauf: die Welt der anderen bleibt, nur deine Sachen fangen von vorn an */
-  const PERSONAL=['coins','items','arrows','quiver','wp','bp','water','food','stam','sel','kills','thirstT','hungerT','pos'];
+  const PERSONAL=['coins','items','arrows','quiver','wp','bp','water','food','stam','sel','kills','thirstT','hungerT','pos','hc22'];   /* hc22: Magie und Bögen (mods/hcmagie.js) fangen bei Ein-Leben auch neu an */
   function shared(){return online()&&(coopOn||(isHost()&&mates().length>0));}
   function wakeHome(){
     try{const m1=M1();if(m1&&m1.sleeping)m1.wake('');}catch(e){}

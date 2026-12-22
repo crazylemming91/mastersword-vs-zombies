@@ -30,8 +30,8 @@ MVZ.mod('hcwelt',function(G){
     WP:{hand:{name:'Hand',dmg:5,cd:.42,reach:2.3,push:.5},                    // Erfinder: Hand 5 Schaden
         messer:{name:'Messer',dmg:85,cd:.55,reach:2.6,push:.6},               // Erfinder: Messer 85 Schaden
         stick:{name:'Knockback-Stick',dmg:15,cd:.7,reach:4,push:3},           // Erfinder: 15 Schaden, stößt 3 Blöcke weg. Reichweite: auf dem Blatt vielleicht 10 Blöcke, Vorschlag 4
-        bogen:{name:'Bogen',dmg:50,draw:.5,speed:34}},                        // Erfinder: Bogen 50 Schaden, spannt in 0,5 s
-    QUIVER:[0,20,25],                       // Erfinder: Pfeiltasche Lv1 20 Pfeile, Lv2 25 Pfeile
+        bogen:{name:'Bogen',dmg:50,draw:.8,speed:34}},                        // Erfinder: Bogen 50 Schaden. hc22: Normal-Bogen spannt in 0,8 s (Erfinder 22.12., vorher 0,5 s). Bessere Bögen: mods/hcmagie.js
+    QUIVER:[0,20,25,30,35,40],              // Erfinder: Pfeiltasche Lv1 20 Pfeile, Lv2 25 Pfeile. hc22 (Erfinder 22.12.): Lv3 30, Lv4 35, Lv5 40 (Shop: mods/hcmagie.js)
     /* Zombie-Arten (Erfinder: Leben und Häufigkeit 65/30/25/10/5; die Summe ist 135, darum im gleichen Verhältnis umgerechnet: 48/22/19/7/4 %) */
     ZK:[{id:'nackt',key:'HCN',name:'Zombie',hp:100,w:65},
         {id:'hose',key:'HCH',name:'Hosen-Zombie',hp:120,w:30,coins:5},     // Erfinder: nur Hosen-Zombies geben Münzen (+5)
@@ -584,10 +584,13 @@ body.touch #hcwBox .sh div{padding:3px 6px;gap:6px}body.touch #hcwBox .sh div sm
     h+=row('pfeile','Pfeile auffüllen',cap?(need?need+' Pfeile, 1 Münze pro Pfeil':'Deine Tasche ist voll.'):'Erst brauchst du eine Pfeiltasche.',Math.max(1,need*c.pfeil),!cap||!need);
     h+=row('pflaster','Pflaster','Ein Körperteil eine Stufe besser',c.pflaster);
     h+=row('verband','Verband','Zwei Stufen besser',c.verband);
+    try{if(api.shopMore)h+=api.shopMore(row,r)||'';}catch(e){err(e);}   /* hc22: Pfeiltasche Lv3 bis 5, Bögen, Magie (mods/hcmagie.js) */
     return h+'</div>';}
   function openShopBox(){box('Shop',shopHtml(),[{t:'Fertig'}],'shop');}
   function buy(k){
     const r=R(),c=CFG.SHOP,cap=CFG.QUIVER[r.quiver]||0;let price=0,ok=true;
+    try{if(api.buyMore){const res=api.buyMore(k,r);if(res!==undefined){try{if(res)G.SND.buy();else G.SND.no();}catch(e){}hudT=0;
+      if(boxEl&&boxOpen&&boxKind==='shop')boxEl.querySelector('.bx').innerHTML='<h3><span class="sk"></span>Shop</h3>'+shopHtml()+'<div class="bt"><button type="button" data-i="0">Fertig</button></div>';return;}}}catch(e){err(e);}   /* hc22 */
     if(k==='apfel')price=c.apfel;else if(k==='tasche2'){price=c.tasche2;ok=r.quiver<2;}else if(k==='pfeile'){const n=Math.max(0,cap-r.arrows);price=n*c.pfeil;ok=n>0;}
     else if(k==='pflaster')price=c.pflaster;else if(k==='verband')price=c.verband;else ok=false;
     if(!ok||r.coins<price){try{G.SND.no();}catch(e){}return;}
@@ -603,7 +606,7 @@ body.touch #hcwBox .sh div{padding:3px 6px;gap:6px}body.touch #hcwBox .sh div sm
   function addChest(c){allChests.push(c);}
   const IT={};                         // Benutz-Punkte (werden beim Welt-Laden neu geholt, danach nur verändert)
   function openChest(c){
-    const r=R();if(r.chests[c.id]){say('Die Truhe ist leer.');return;}
+    const r=R();if(r.chests[c.id]){try{if(api.extraAt&&api.extraAt('chest',c.id,c))return;}catch(e){err(e);}say('Die Truhe ist leer.');return;}   /* hc22: leere Truhe, aber dein Zauberstab liegt noch drin (gemeinsamer Lauf) */
     const inh=CFG.CHESTS[c.id]||{},got=[];r.chests[c.id]=1;
     for(const k in inh){const n=inh[k];
       if(k==='coins'){r.coins+=n;got.push(n+' Münzen');}
@@ -618,6 +621,7 @@ body.touch #hcwBox .sh div{padding:3px 6px;gap:6px}body.touch #hcwBox .sh div sm
     applyHot(newW||curWeapon()||'hand');if(newW)R().sel=newW;
     hudT=0;
     try{if(api.onChest)api.onChest(c);}catch(e){err(e);}   // Haken für mods/hcextra.js (Tagebuch-Seiten)
+    try{if(api.extraAt)api.extraAt('chest',c.id,c);}catch(e){err(e);}   /* hc22: Zauberstab in einer zufälligen Truhe (mods/hcmagie.js) */
     if(inh.brief){box('Ein Brief aus Truhe '+c.id,'<p style="font-size:1.25em">'+G.esc(TXT.t4)+'</p><i class="sg">?</i>',[{t:'Weiter'}],'letter');}
     else say('Truhe '+c.id+': '+got.join(', ')+'.'+(newW?' Tippe in der Leiste auf die Waffe.':''));
     G.save();
@@ -1055,7 +1059,8 @@ body.touch #hcwP .go{display:none}
     get test(){return test;},set test(v){test=!!v;},get farView(){return farView;},set farView(v){farView=!!v;},
     give(item,n){const r=R();n=n==null?1:n;if(item==='coins'||item==='muenzen')r.coins+=n;else if(item in r.items)r.items[item]+=n;
       else if(item==='messer'||item==='stick'||item==='bogen'){r.wp[item]=!!n;if(item==='bogen'&&r.quiver<1){r.quiver=1;r.arrows=CFG.QUIVER[1];}if(inWorld())applyHot(item);}
-      else if(item==='pfeile'||item==='arrows')r.arrows=Math.max(0,r.arrows+n);else if(item==='tasche')r.quiver=clamp(n,0,2);hudT=0;return r;},
+      else if(item==='pfeile'||item==='arrows')r.arrows=Math.max(0,r.arrows+n);else if(item==='tasche')r.quiver=clamp(n,0,CFG.QUIVER.length-1);   /* hc22: bis Lv5 */
+     hudT=0;return r;},
     setTime,applyHot,moreWp:[],   // applyHot/moreWp: für mods/hcmehr2.js (Werkbank-Waffen in die Leiste)
     tp(ort){const T={haus:[START.x,START.z,START.yaw],shop:[SHOP.cx+1.2,SHOP.cz,-Math.PI/2],teich:[OX+14,OZ+36,-Math.PI/2],fluss:[OX+90,OZ+22,0],wald:[OX+96,OZ+64,Math.PI/2],
       t1:[OX+60,OZ+42.5,0],t2:[OX+89.5,OZ+76,-Math.PI/2],t3:[210.5,454.5,0],t4:[98,111.8,0],t5:[541,347.5,0],hoehle:[99.5,99.25,Math.PI/2],baum:[TREES[0][0],TREES[0][1]+2,0],stein:[EXIT.x,EXIT.z+2,0],
@@ -1064,6 +1069,8 @@ body.touch #hcwP .go{display:none}
       const t=T[ort];if(t){placeP(t[0],t[1],t[2]);return true;}try{const c=api.cave;if(c&&c.tp)return c.tp(ort);}catch(e){err(e);}return false;},
     setBody,
     /* bigmap: große Karte (Daten für hchoehle, hcextra, hcmehr1 bis 3, hcmp und hcorte) */
-    OX,OZ,TL,MAPW,MAPH,SITES,ROADS,SNOWROAD,HD,SNOW_Z,inSnow,snowAt,groundOk,tileOf,getT,hh,vn,walkable,freeSpot,drink:()=>drink(),keepFree:null,chestHint:null};
+    OX,OZ,TL,MAPW,MAPH,SITES,ROADS,SNOWROAD,HD,SNOW_Z,inSnow,snowAt,groundOk,tileOf,getT,hh,vn,walkable,freeSpot,drink:()=>drink(),keepFree:null,chestHint:null,
+    /* hc22: Haken für mods/hcmagie.js (Truhen- und Beute-Extras, mehr Shop-Zeilen) */
+    extraAt:null,shopMore:null,buyMore:null,get bowPull(){return bowT;}};
   G.shared.hcwelt=api;
 });

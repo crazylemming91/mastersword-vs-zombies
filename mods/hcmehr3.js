@@ -421,7 +421,8 @@ body.touch .slot .hm3d{height:4px;bottom:2px;left:4px;right:4px}`);
   function lootLeft(id){const h=H3(),d=h.loot[id];if(!d)return 0;return Math.max(0,d+CFG.PLACES.refill-HC.run().day);}
   function loot(id){
     if(!inW())return '';const p=PLI[id],h=H3();if(!p)return '';
-    const left=lootLeft(id);if(left>0){const t='Der '+p.lootName+' ist leer. In '+tage(left)+' ist wieder etwas da.';say(t);return t;}
+    let ex=false;try{if(HC.extraAt)ex=!!HC.extraAt('place',id,p);}catch(e){err(e);}   /* hc22: Zauberstab oder Bogen an dieser Stelle (mods/hcmagie.js) */
+    const left=lootLeft(id);if(left>0){if(ex)return p.lootName;const t='Der '+p.lootName+' ist leer. In '+tage(left)+' ist wieder etwas da.';say(t);return t;}
     h.loot[id]=HC.run().day;
     const inh=Object.assign({},CFG.LOOT[id]||{});if(!h.got[id]){h.got[id]=1;Object.assign(inh,p.first);} /* bigmap */
     const got=give(inh);
