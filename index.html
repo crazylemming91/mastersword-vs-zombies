@@ -303,8 +303,8 @@ body.touch .zt i{width:42px;height:5px}
 <div id="menu" class="overlay">
   <div class="panel">
     <h1>Mastersword <span>vs</span> Zombies</h1>
-    <p class="ver">Alpha 1.2 · Version 40</p>
-    <script>window.MVZ_VERSION='40';/* Versionsnummer: bei jeder neuen Version hochzählen */</script>
+    <p class="ver">Alpha 1.2 · Version 41</p>
+    <script>window.MVZ_VERSION='41';/* Versionsnummer: bei jeder neuen Version hochzählen */</script>
     <p class="sub">Du startest im Lager und hast nur einen Bambus. Besiege Zombies, sammle Münzen und rüste dich aus.</p>
     <div class="setup">
     <div class="rowf">
@@ -420,7 +420,7 @@ function nice(v){const p=Math.pow(10,Math.max(0,Math.floor(Math.log10(v))-1));re
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ================= Spieldaten ================= */
-const TILE=4,MAPW=48,MAPH=20,WX=MAPW*TILE,WZ=MAPH*TILE;
+const TILE=4;let MAPW=48,MAPH=20,WX=MAPW*TILE,WZ=MAPH*TILE,BIGW=false;   /* bigmap (22.12.): Maße je Welt (w.mapW, w.mapH in Kacheln, Standard 48 × 20). BIGW: große Welt (Felder laden nach und nach, Hindernis-Raster) */
 const WORLDS=[
 {name:'Welt 1',mapPrice:200,walls:false,spawn:{x:5,z:10,yaw:Math.PI/2},
  map:[
@@ -559,7 +559,7 @@ const WORLD_LV=[1,15,35,60,90,130];
    nach Osten erweitert: Hauptwelten bekommen neues Gelände (Seen, Bäume, besondere Böden der Welt, eine Anhöhe, mehr Spawner),
    versteckte Welten nur Wasser. Eine Welt mit ext:false wird nur mit Wasser aufgefüllt. Das Lager links unten bleibt gleich. */
 function fitMap(w,i){
-  if(!w||!w.map||w._fit)return;w._fit=true;
+  if(!w||!w.map||w._fit||w.mapW)return;w._fit=true;
   const ow=w.map[0].length,oh=w.map.length;if(ow>=MAPW&&oh>=MAPH)return;
   const g=w.map.map(r=>r.split(''));while(g.length<MAPH)g.push(Array(ow).fill('W'));for(const r of g)while(r.length<MAPW)r.push('W');
   if(w.mazeH)w.mazeH=w.mazeH.map(r=>r.padEnd(MAPW,'1'));
@@ -657,7 +657,7 @@ function growLager(w,i){
 }
 WORLDS.forEach((w,i)=>{fitMap(w,i);growLager(w,i);});
 let W=WORLDS[0],MAP=W.map;
-const GW=WX,GH=WZ;
+let GW=WX,GH=WZ;
 const ZCAP=30,ZPER=4,SPAWN_EVERY=5,RESET_EVERY=600,SPAWNER_HP=300;
 const ZT={N:{k:'N',name:'Normalozombie',hp:100,dmg:20,roll:2,coins:5,xp:15,speed:2.4},E:{k:'E',name:'Neidzombie',hp:400,dmg:55,roll:3,coins:170,xp:55,speed:2.7,neid:true},M:{k:'M',name:'Mannfred',hp:750,dmg:110,roll:4,coins:290,xp:120,speed:2.6,laugh:true}};
 
@@ -781,7 +781,7 @@ const keys={};let mouse0=false;
 let touchMode=false,lastPT='mouse';const joy={x:0,y:0,run:false},tp={joy:null,look:null};
 /* Erweiterungen (mods/*.js) hängen sich hier ein, siehe MODS.md */
 const MATDEF={};
-const HOOK={eat:[],incoming:[],hand:[],mini:[],respawn:[],hurt:[],attack:[],update:[],render:[],sky:[],hud:[],kill:[],world:[],reset:[],start:[],death:[],zombie:[],solids:[],stat:[],interact:[],takeItem:[],dropDraw:[],shopAct:[],heroDraw:[],remoteHit:[],armorIc:[]};
+const HOOK={statChunk:[],eat:[],incoming:[],hand:[],mini:[],respawn:[],hurt:[],attack:[],update:[],render:[],sky:[],hud:[],kill:[],world:[],reset:[],start:[],death:[],zombie:[],solids:[],stat:[],interact:[],takeItem:[],dropDraw:[],shopAct:[],heroDraw:[],remoteHit:[],armorIc:[]};
 const MOD={zDmg:1,pDmg:1,pSpeed:1,zSpeed:1,atkSpeed:1,swim:1,slip:0,xp:1,coins:1,drop:1,fence:1,regen:1,fog:[70,210],sky:[.56,.79,.95],light:[1,1,1]};
 const MODTABS=[],MODITABS=[],TOOLS={};
 const LOCK={fn:null};const locked=k=>{if(!LOCK.fn)return'';try{return LOCK.fn(k)||'';}catch(e){return'';}};
@@ -962,7 +962,34 @@ function buildBlocked(){
     const x0=Math.max(0,Math.floor(s.x0-.8)),x1=Math.min(GW-1,Math.floor(s.x1+.3)),z0=Math.max(0,Math.floor(s.z0-.8)),z1=Math.min(GH-1,Math.floor(s.z1+.3));
     for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){const cx=x+.5,cz=z+.5;if(cx>s.x0-.3&&cx<s.x1+.3&&cz>s.z0-.3&&cz<s.z1+.3)blocked[z*GW+x]=1;}}
 }
+/* bigmap: in großen Welten sucht die Wegfindung nur in einem Fenster um den Spieler (FLOW_R Blöcke), weiter weg laufen Zombies gerade auf dich zu */
+const FLOW_R=60;let FWIN=null;
+function setDims(w){const mw=w.mapW||48,mh=w.mapH||20;BIGW=mw*mh>48*20*4;FWIN=null;SG=null;if(mw===MAPW&&mh===MAPH)return;
+  MAPW=mw;MAPH=mh;WX=MAPW*TILE;WZ=MAPH*TILE;GW=WX;GH=WZ;blocked=new Uint8Array(GW*GH);flow=new Int16Array(GW*GH);flowQ=new Int32Array(BIGW?(2*FLOW_R+1)*(2*FLOW_R+1):GW*GH);}
+function buildFlowW(){
+  if(FWIN){const a0=FWIN[0],b0=FWIN[1],a1=FWIN[2],b1=FWIN[3];for(let z=b0;z<=b1;z++)flow.fill(-1,z*GW+a0,z*GW+a1+1);}else flow.fill(-1);
+  const sx=clamp(Math.floor(P.x),0,GW-1),sz=clamp(Math.floor(P.z),0,GH-1),x0=Math.max(0,sx-FLOW_R),x1=Math.min(GW-1,sx+FLOW_R),z0=Math.max(0,sz-FLOW_R),z1=Math.min(GH-1,sz+FLOW_R);FWIN=[x0,z0,x1,z1];
+  let h=0,t=0;flowQ[t++]=sz*GW+sx;flow[sz*GW+sx]=0;
+  while(h<t){const i=flowQ[h++],x=i%GW,z=(i-x)/GW,d=flow[i]+1;
+    if(x>x0&&flow[i-1]<0&&!blocked[i-1]){flow[i-1]=d;flowQ[t++]=i-1;}
+    if(x<x1&&flow[i+1]<0&&!blocked[i+1]){flow[i+1]=d;flowQ[t++]=i+1;}
+    if(z>z0&&flow[i-GW]<0&&!blocked[i-GW]){flow[i-GW]=d;flowQ[t++]=i-GW;}
+    if(z<z1&&flow[i+GW]<0&&!blocked[i+GW]){flow[i+GW]=d;flowQ[t++]=i+GW;}}
+}
+/* bigmap: Raster der Hindernisse (Felder zu SGC Blöcken) für Kollision, Sichtlinie, Kamera und Pfeile in großen Welten.
+   Wird neu gebaut, wenn sich die Liste ändert (Länge, letztes Teil) und sonst jede Sekunde (falls ein Mod Teile verschiebt) */
+const SGC=8;let SG=null,SGsrc=null,SGn=-1,SGlast=null,SGt=0,SGq=0;const SGA=[],SGB=[],SGP=[],SGM=[];
+function sgBuild(){const cw=Math.ceil(WX/SGC)+3,ch=Math.ceil(WZ/SGC)+3,cells=new Array(cw*ch);
+  for(const s of solids){const a0=clamp(Math.floor(s.x0/SGC)+1,0,cw-1),a1=clamp(Math.floor(s.x1/SGC)+1,0,cw-1),b0=clamp(Math.floor(s.z0/SGC)+1,0,ch-1),b1=clamp(Math.floor(s.z1/SGC)+1,0,ch-1);
+    for(let b=b0;b<=b1;b++)for(let a=a0;a<=a1;a++){const i=b*cw+a;(cells[i]||(cells[i]=[])).push(s);}}
+  SG={cw,ch,cells};SGsrc=solids;SGn=solids.length;SGlast=solids[SGn-1];SGt=time;}
+function solidsIn(x0,z0,x1,z1,out){
+  if(!SG||SGsrc!==solids||SGn!==solids.length||SGlast!==solids[solids.length-1]||time-SGt>1||time<SGt)sgBuild();
+  out=out||[];out.length=0;const g=SG,q=++SGq,a0=clamp(Math.floor(x0/SGC)+1,0,g.cw-1),a1=clamp(Math.floor(x1/SGC)+1,0,g.cw-1),b0=clamp(Math.floor(z0/SGC)+1,0,g.ch-1),b1=clamp(Math.floor(z1/SGC)+1,0,g.ch-1);
+  for(let b=b0;b<=b1;b++)for(let a=a0;a<=a1;a++){const c=g.cells[b*g.cw+a];if(!c)continue;for(let k=0;k<c.length;k++){const s=c[k];if(s._sq===q)continue;s._sq=q;out.push(s);}}
+  return out;}
 function buildFlow(){
+  if(BIGW){buildFlowW();return;}
   flow.fill(-1);const sx=clamp(Math.floor(P.x),0,GW-1),sz=clamp(Math.floor(P.z),0,GH-1);
   let h=0,t=0;flowQ[t++]=sz*GW+sx;flow[sz*GW+sx]=0;
   while(h<t){const i=flowQ[h++],x=i%GW,z=(i-x)/GW,d=flow[i]+1;
@@ -981,7 +1008,7 @@ function steer(z){
 }
 function losBlocked(ax,az,bx,bz){
   const dx=bx-ax,dz=bz-az;
-  for(const s of solids){if(!s.opaque||s.dead)continue;let t0=0,t1=1;
+  for(const s of BIGW?solidsIn(Math.min(ax,bx),Math.min(az,bz),Math.max(ax,bx),Math.max(az,bz),SGB):solids){if(!s.opaque||s.dead)continue;let t0=0,t1=1;
     if(Math.abs(dx)<1e-9){if(ax<s.x0||ax>s.x1)continue;}else{let a=(s.x0-ax)/dx,b=(s.x1-ax)/dx;if(a>b){const t=a;a=b;b=t;}if(a>t0)t0=a;if(b<t1)t1=b;if(t0>t1)continue;}
     if(Math.abs(dz)<1e-9){if(az<s.z0||az>s.z1)continue;}else{let a=(s.z0-az)/dz,b=(s.z1-az)/dz;if(a>b){const t=a;a=b;b=t;}if(a>t0)t0=a;if(b<t1)t1=b;if(t0>t1)continue;}
     return true;}
@@ -989,7 +1016,7 @@ function losBlocked(ax,az,bx,bz){
 }
 function loadWorld(i){
   if(!WORLDS[i])i=0;fitMap(WORLDS[i],i);growLager(WORLDS[i],i);
-  if(!WORLDS[i])i=0;S.world=i;W=WORLDS[i];MAP=W.map;S.worldName=W.name;LX=W.noLager?0:W.bigLager?(W.lagerW||LAGER_BIG):LAGER_OLD;GATE.x=LX;
+  if(!WORLDS[i])i=0;S.world=i;W=WORLDS[i];MAP=W.map;setDims(W);tcClear();miniBase=null;S.worldName=W.name;LX=W.noLager?0:W.bigLager?(W.lagerW||LAGER_BIG):LAGER_OLD;GATE.x=LX;
   fenceDown=false;buildSolids();initSpawners();buildBlocked();buildStatic();zombies=[];parts=[];drops=[];shots=[];appleT=W.trees.map(()=>rnd(8,45));resetT=RESET_EVERY;flowT=0;gateOpen=0;
   run(HOOK.world,i);
 }
@@ -999,17 +1026,35 @@ function fenceLine(m,x0,z0,x1,z1,sk){
     m.box(null,x-.18,-.2,z-.18,x+.18,2.4,z+.18,post);m.box(null,x-.13,2.4,z-.13,x+.13,2.65,z+.13,spike);m.box(null,x-.07,2.65,z-.07,x+.07,2.9,z+.07,spike);}
   for(const y of[.7,1.6]){if(alongX)m.box(null,Math.min(x0,x1),y,z0-.07,Math.max(x0,x1),y+.28,z0+.07,rail);else m.box(null,x0-.07,y,Math.min(z0,z1),x0+.07,y+.28,Math.max(z0,z1),rail);}
 }
-function buildStatic(){
-  const m=new Mesh(70000),w=new Mesh(30000);
-  const lava=!!W.lava;
-  const sea=W.sea||{};   // Meer-Aussehen einer Welt (mods/themen.js): floor, plane, tint, al, tex
-  m.top(-400,-400,WX+400,WZ+400,-1.5,sea.floor||(lava?[.3,.12,.06]:[.72,.68,.5]));
-  w.top(-400,-400,WX+400,WZ+400,-.34,sea.plane||(lava?[.93,.36,.07]:[.25,.56,.88]),sea.al||(lava?1:.72));
+/* bigmap: weit entferntes Feld (hinter TC_LOD Blöcken, schon im Nebel): eine Fläche pro Kachel statt 16, Seiten pro Kachel, Wasser pro Kachel.
+   Nur für Welten ohne Treppen-Kacheln gedacht (Hardcore-Welt). Farbe und Muster kommen vom ersten Block der Kachel */
+function terrainLod(m,w,bx0,bz0,bx1,bz1){
+  const lava=!!W.lava,sea=W.sea||{},T=(c,r)=>(c<0||r<0||c>=MAPW||r>=MAPH)?'W':MAP[r][c],hT=t=>t==='H'?HIGH:t==='W'||t==='B'?-9:0;
+  const side=(x0,z0,x1,z1,yt,yb,nx,nz,c,tex)=>m.quad([x0,yt,z0,x1,yt,z1,x1,yb,z1,x0,yb,z0],nx,0,nz,c,1,tex,true);
+  for(let r=bz0>>2;r<bz1>>2;r++)for(let c=bx0>>2;c<bx1>>2;c++){const t=T(c,r),x=c*TILE,z=r*TILE;
+    if(t==='W'||t==='B'){const v=.98;w.top(x,z,x+TILE,z+TILE,-.3,sea.tint?[v*sea.tint[0],v*sea.tint[1],v*sea.tint[2]]:[v,v,v],sea.al||(lava?1:.76),sea.tex!==undefined?sea.tex:lava?T_LAVA:T_WASSER);continue;}
+    const h=Math.max(0,hT(t)),v=.98,gs=W.ground?W.ground(t,x,z,v,h):null,gr=t==='G'&&!lava,tt=gs?gs[1]:gr?T_GRASS:T_STEIN,ts=gs?gs[2]:gr?T_SIDE:T_STEIN,c0=gs?gs[0]:[v,v,v],cs=gs?gs[3]:[.9,.9,.9];
+    m.top(x,z,x+TILE,z+TILE,h,c0,1,tt);
+    let hn=hT(T(c+1,r));if(hn<h)side(x+TILE,z,x+TILE,z+TILE,h,Math.max(hn,-1.5),1,0,cs,ts);
+    hn=hT(T(c-1,r));if(hn<h)side(x,z,x,z+TILE,h,Math.max(hn,-1.5),-1,0,cs,ts);
+    hn=hT(T(c,r+1));if(hn<h)side(x,z+TILE,x+TILE,z+TILE,h,Math.max(hn,-1.5),0,1,cs,ts);
+    hn=hT(T(c,r-1));if(hn<h)side(x,z,x+TILE,z,h,Math.max(hn,-1.5),0,-1,cs,ts);}
+  const rock=lava?[.4,.36,.37]:[.62,.63,.65];
+  for(const c0 of cliffIn(bx0,bz0,bx1,bz1)){if(c0.k===2||c0.k===3)continue;const c={x0:Math.max(c0.x0,bx0-.22),z0:Math.max(c0.z0,bz0-.22),x1:Math.min(c0.x1,bx1+.22),z1:Math.min(c0.z1,bz1+.22)},i=.22;
+    m.box(null,c.x0+i,c0.k===4?-1.5:0,c.z0+i,c.x1-i,HIGH+.9,c.z1-i,rock,1,T_STEIN);}
+}
+function cliffIn(x0,z0,x1,z1){const out=[];for(const c of cliffSegs)if(c.x1>x0-.5&&c.x0<x1+.5&&c.z1>z0-.5&&c.z0<z1+.5)out.push(c);return out;}
+/* bigmap: Boden, Brücken, Felskanten und Wasser für einen Ausschnitt (Blöcke bx0 bis bx1, bz0 bis bz1).
+   all=true: ganze Karte wie vor dem 22.12. (Boden 0 bis WX, Wasser mit 10 Blöcken Rand). Sonst ein Feld der großen Welt (Felskanten abgeschnitten) */
+function terrainRange(m,w,bx0,bz0,bx1,bz1,all,lod){
+  const lava=!!W.lava,sea=W.sea||{};
+  if(lod){terrainLod(m,w,bx0,bz0,bx1,bz1);return;}
+  if(all){bx0+=10;bz0+=10;bx1-=10;bz1-=10;}
   const blk=(bx,bz)=>(bx<0||bz<0||bx>=WX||bz>=WZ)?'W':MAP[bz>>2][bx>>2];
   const sc=[.9,.9,.9];
   const hB=(bx,bz)=>{const t=blk(bx,bz);if(t==='H')return HIGH;if(RAMP[t]){const i=bx&3,j=bz&3;return t==='>'?i+1:t==='<'?4-i:t==='v'?j+1:4-j;}return t==='W'||t==='B'?-9:0;};
   const side=(x0,z0,x1,z1,yt,yb,nx,nz,c,tex)=>m.quad([x0,yt,z0,x1,yt,z1,x1,yb,z1,x0,yb,z0],nx,0,nz,c,1,tex,true);
-  for(let bz=0;bz<WZ;bz++)for(let bx=0;bx<WX;bx++){
+  for(let bz=Math.max(0,bz0);bz<Math.min(WZ,bz1);bz++)for(let bx=Math.max(0,bx0);bx<Math.min(WX,bx1);bx++){
     const t=blk(bx,bz);if(t==='W'||t==='B')continue;
     const h=Math.max(0,hB(bx,bz)),v=.9+.16*hash(bx,bz),gs=W.ground?W.ground(t,bx,bz,v,h):null,gr=t==='G'&&!lava,tt=gs?gs[1]:gr?T_GRASS:T_STEIN,ts=gs?gs[2]:gr?T_SIDE:T_STEIN,dk=lava&&t!=='S',c=gs?gs[0]:dk?[v*.5,v*.45,v*.46]:[v,v,v],cs=gs?gs[3]:dk?[.46,.41,.42]:sc;
     m.top(bx,bz,bx+1,bz+1,h,c,1,tt);
@@ -1020,12 +1065,21 @@ function buildStatic(){
   }
   /* Brücke, Mauern an der zweiten Etage und Geländer */
   const brW=hex('#7a5230'),brW2=hex('#5e3e22'),rock=lava?[.4,.36,.37]:[.62,.63,.65];
-  for(let tz=0;tz<MAPH;tz++)for(let tx=0;tx<MAPW;tx++)if(MAP[tz][tx]==='B'){const x=tx*TILE,z=tz*TILE;m.box(null,x,HIGH-.3,z,x+TILE,HIGH,z+TILE,brW);m.box(null,x+1.8,-1.5,z+1.8,x+2.2,HIGH-.3,z+2.2,brW2);}
-  for(const c of cliffSegs){if(c.k===2)continue;const hz=c.z1-c.z0<1.5,i=.22;
+  for(let tz=Math.max(0,bz0>>2);tz<Math.min(MAPH,Math.ceil(bz1/TILE));tz++)for(let tx=Math.max(0,bx0>>2);tx<Math.min(MAPW,Math.ceil(bx1/TILE));tx++)if(MAP[tz][tx]==='B'){const x=tx*TILE,z=tz*TILE;m.box(null,x,HIGH-.3,z,x+TILE,HIGH,z+TILE,brW);m.box(null,x+1.8,-1.5,z+1.8,x+2.2,HIGH-.3,z+2.2,brW2);}
+  for(const c0 of all?cliffSegs:cliffIn(bx0,bz0,bx1,bz1)){if(c0.k===2)continue;const c=all?c0:{x0:Math.max(c0.x0,bx0-.22),z0:Math.max(c0.z0,bz0-.22),x1:Math.min(c0.x1,bx1+.22),z1:Math.min(c0.z1,bz1+.22),k:c0.k},hz=c0.z1-c0.z0<1.5,i=.22;
     if(c.k===3){if(hz)m.box(null,c.x0+.5,HIGH,c.z0+.34,c.x1-.5,HIGH+1,c.z1-.34,brW2);else m.box(null,c.x0+.34,HIGH,c.z0+.5,c.x1-.34,HIGH+1,c.z1-.5,brW2);}
     else m.box(null,c.x0+i,c.k===4?-1.5:0,c.z0+i,c.x1-i,HIGH+.9,c.z1-i,rock,1,T_STEIN);}
-  for(let bz=-10;bz<WZ+10;bz++)for(let bx=-10;bx<WX+10;bx++){const t=blk(bx,bz);if(t!=='W'&&t!=='B')continue;const v=.92+.12*hash(bx+7,bz+3);w.top(bx,bz,bx+1,bz+1,-.3,sea.tint?[v*sea.tint[0],v*sea.tint[1],v*sea.tint[2]]:[v,v,v],sea.al||(lava?1:.76),sea.tex!==undefined?sea.tex:lava?T_LAVA:T_WASSER);}
-  for(let i=0;i<16;i++){const x=hash(i,7)*460-190,z=hash(i,13)*460-190,sx=10+hash(i,3)*14,sz=6+hash(i,5)*8;m.box(null,x,52,z,x+sx,54.5,z+sz,[1,1,1]);m.box(null,x+3,54.5,z+1.5,x+sx-3,56,z+sz-1.5,[1,1,1]);}
+  if(all){bx0-=10;bz0-=10;bx1+=10;bz1+=10;}
+  for(let bz=bz0;bz<bz1;bz++)for(let bx=bx0;bx<bx1;bx++){const t=blk(bx,bz);if(t!=='W'&&t!=='B')continue;const v=.92+.12*hash(bx+7,bz+3);w.top(bx,bz,bx+1,bz+1,-.3,sea.tint?[v*sea.tint[0],v*sea.tint[1],v*sea.tint[2]]:[v,v,v],sea.al||(lava?1:.76),sea.tex!==undefined?sea.tex:lava?T_LAVA:T_WASSER);}
+}
+function buildStatic(){
+  const m=new Mesh(70000),w=new Mesh(30000);
+  const lava=!!W.lava;
+  const sea=W.sea||{};   // Meer-Aussehen einer Welt (mods/themen.js): floor, plane, tint, al, tex
+  m.top(-400,-400,WX+400,WZ+400,-1.5,sea.floor||(lava?[.3,.12,.06]:[.72,.68,.5]));
+  w.top(-400,-400,WX+400,WZ+400,-.34,sea.plane||(lava?[.93,.36,.07]:[.25,.56,.88]),sea.al||(lava?1:.72));
+  if(!BIGW){terrainRange(m,w,-10,-10,WX+10,WZ+10,true);
+  for(let i=0;i<16;i++){const x=hash(i,7)*460-190,z=hash(i,13)*460-190,sx=10+hash(i,3)*14,sz=6+hash(i,5)*8;m.box(null,x,52,z,x+sx,54.5,z+sz,[1,1,1]);m.box(null,x+3,54.5,z+1.5,x+sx-3,56,z+sz-1.5,[1,1,1]);}}
   /* Zaun */
   const sk=FENCES[S.fence]||FENCES[0];
   if(!W.noLager){
@@ -1087,7 +1141,7 @@ let SCH=16,sChunks=[],sGlob=0;
    dazu ein Raster der Mauer-Blöcke (OCC) für die Sicht-Strahlen in drawStatic */
 const OCC={g:null,w:0,h:0,on:false,kx0:0,kz0:0,kw:0,kh:0,lo:null,hi:null,ym:0,st:null,fr:0};
 function chunkStatic(m){
-  const maze=!!W.mazeH;SCH=maze?2:16;
+  const maze=!!W.mazeH;SCH=maze?2:BIGW?32:16;
   const a=m.a,n=m.n,nt=n/3|0,key=new Int32Array(nt),cnt=new Map();let g=0;
   for(let t=0;t<nt;t++){const i=t*3*VSZ;let x0=a[i],x1=x0,z0=a[i+2],z1=z0,y0=a[i+1];
     for(let k=1;k<3;k++){const x=a[i+k*VSZ],z=a[i+k*VSZ+2],y=a[i+k*VSZ+1];if(x<x0)x0=x;else if(x>x1)x1=x;if(z<z0)z0=z;else if(z>z1)z1=z;if(y<y0)y0=y;}
@@ -1142,11 +1196,12 @@ function occMark(ex,ey,ez,range){
 }
 const SPL=new Float32Array(28);
 function drawStatic(fogCut,ex,ey,ez){
-  if(!nS)return;gl.bindBuffer(gl.ARRAY_BUFFER,bufS);gl.vertexAttribPointer(aP,3,gl.FLOAT,false,48,0);gl.vertexAttribPointer(aN,3,gl.FLOAT,false,48,12);gl.vertexAttribPointer(aC,4,gl.FLOAT,false,48,24);gl.vertexAttribPointer(aT,2,gl.FLOAT,false,48,40);
+  if(!nS&&!BIGW)return;gl.bindBuffer(gl.ARRAY_BUFFER,bufS);gl.vertexAttribPointer(aP,3,gl.FLOAT,false,48,0);gl.vertexAttribPointer(aN,3,gl.FLOAT,false,48,12);gl.vertexAttribPointer(aC,4,gl.FLOAT,false,48,24);gl.vertexAttribPointer(aT,2,gl.FLOAT,false,48,40);
   /* Ebenen aus VP (Zeile i: VP[i],VP[4+i],VP[8+i],VP[12+i]): links, rechts, unten, oben, nah, fern, Nebel-Ende */
   const V=VP,np=fogCut>0?7:6;
   for(let p=0;p<6;p++){const r=p>>1,s=p&1?-1:1;for(let k=0;k<4;k++)SPL[p*4+k]=V[k*4+3]+s*V[k*4+r];}
   if(np===7){for(let k=0;k<3;k++)SPL[24+k]=-V[k*4+3];SPL[27]=fogCut-V[15];}
+  if(!nS)return;
   if(STATS.off){gl.drawArrays(gl.TRIANGLES,0,nS);STATS.chunks=-1;return;}   // Test-Schalter: alles wie vor dem 12.12. zeichnen
   const occ=OCC.on&&!STATS.noOcc&&ex!==undefined&&occMark(ex,ey,ez,fogCut>0?Math.min(fogCut,500):500),fr=OCC.fr,ost=OCC.st;
   /* Sichtbare Felder von vorne nach hinten zeichnen (dahinter liegende Pixel fallen dann gleich beim Tiefen-Test weg), große Teile zuletzt */
@@ -1162,6 +1217,42 @@ function drawStatic(fogCut,ex,ey,ez){
   if(sGlob)gl.drawArrays(gl.TRIANGLES,0,sGlob);
 }
 const SVIS=[],STATS={chunks:0,occ:false,off:false};
+/* bigmap (22.12.): Felder der großen Welt (TCS mal TCS Blöcke: Boden, Wasser, Felskanten, Wolken und HOOK.statChunk der Mods).
+   Gebaut werden nur Felder vor dem Nebel-Ende (höchstens TC_FAR Blöcke), zuerst die im Bild, pro Bild höchstens TC_MS Millisekunden
+   (beim Betreten alle auf einmal). Weit entfernte Felder werden wieder gelöscht, wenn mehr als TC_MAX da sind. */
+const TCS=32,TC_MAX=150,TC_FAR=260,TC_MS=4,TC_LOD=[64,84];   // TC_LOD: näher als 64 Blöcke volle Felder, weiter als 84 einfache (dazwischen bleibt, was da ist)
+const TCH=new Map(),tcM=new Mesh(16384),tcW=new Mesh(2048),TVIS=[],TNEED=[];let tcFirst=true,tcFrame=0;
+const TSTAT={built:0,ms:0,last:0,vis:0,cache:0,first:0};
+function tcClear(){if(gl)for(const c of TCH.values()){if(c.b)gl.deleteBuffer(c.b);if(c.wb)gl.deleteBuffer(c.wb);}TCH.clear();tcFirst=true;}
+function tcBox(c,mesh){const a=mesh.a;for(let i=0;i<mesh.n;i++){const j=i*VSZ,x=a[j],y=a[j+1],z=a[j+2];if(x<c.x0)c.x0=x;if(x>c.x1)c.x1=x;if(y<c.y0)c.y0=y;if(y>c.y1)c.y1=y;if(z<c.z0)c.z0=z;if(z>c.z1)c.z1=z;}}
+function tcBuild(cx,cz,lod){const t0=performance.now(),m=tcM,w=tcW;m.reset();w.reset();const x0=cx*TCS,z0=cz*TCS,x1=x0+TCS,z1=z0+TCS,old=TCH.get(cx*4096+cz);
+  if(old){if(old.b)gl.deleteBuffer(old.b);if(old.wb)gl.deleteBuffer(old.wb);}
+  terrainRange(m,w,x0,z0,x1,z1,false,lod);
+  if(hash(cx*3+1,cz*7+2)<.4){const x=x0+hash(cx,cz+5)*12,z=z0+hash(cx+9,cz)*16,sx=10+hash(cx+1,cz+3)*14,sz=6+hash(cx+4,cz+1)*8;m.box(null,x,52,z,x+sx,54.5,z+sz,[1,1,1]);m.box(null,x+3,54.5,z+1.5,x+sx-3,56,z+sz-1.5,[1,1,1]);}   // Wolken
+  run(HOOK.statChunk,m,w,x0,z0,x1,z1,lod);
+  const c={lod:!!lod,cx,cz,x0:1e9,y0:1e9,z0:1e9,x1:-1e9,y1:-1e9,z1:-1e9,n:m.n,wn:w.n,b:null,wb:null,used:tcFrame,d:0};tcBox(c,m);tcBox(c,w);
+  if(m.n){c.b=gl.createBuffer();upload(c.b,m,gl.STATIC_DRAW);}if(w.n){c.wb=gl.createBuffer();upload(c.wb,w,gl.STATIC_DRAW);}
+  TCH.set(cx*4096+cz,c);TSTAT.built++;TSTAT.last=performance.now()-t0;TSTAT.ms+=TSTAT.last;return c;}
+const tcIn=(x0,y0,z0,x1,y1,z1,np)=>{for(let p=0;p<np;p++){const A=SPL[p*4],B=SPL[p*4+1],C=SPL[p*4+2],D=SPL[p*4+3];if(A*(A>0?x1:x0)+B*(B>0?y1:y0)+C*(C>0?z1:z0)+D<0)return false;}return true;};
+function drawTerrain(fogCut,ex,ez){
+  tcFrame++;const R=Math.min(TC_FAR,fogCut>0?fogCut+8:TC_FAR),nx=Math.ceil(WX/TCS),nz=Math.ceil(WZ/TCS),V=VP;
+  const a0=clamp(Math.floor((ex-R)/TCS),0,nx-1),a1=clamp(Math.floor((ex+R)/TCS),0,nx-1),b0=clamp(Math.floor((ez-R)/TCS),0,nz-1),b1=clamp(Math.floor((ez+R)/TCS),0,nz-1);
+  TNEED.length=0;
+  for(let cz=b0;cz<=b1;cz++)for(let cx=a0;cx<=a1;cx++){const dx=Math.max(0,Math.abs(ex-cx*TCS-TCS/2)-TCS/2),dz=Math.max(0,Math.abs(ez-cz*TCS-TCS/2)-TCS/2),d2=dx*dx+dz*dz;if(d2>R*R)continue;
+    const c=TCH.get(cx*4096+cz),dd=Math.sqrt(d2);if(c){c.used=tcFrame;if(c.lod?dd>=TC_LOD[0]:dd<=TC_LOD[1])continue;}
+    TNEED.push({cx,cz,lod:dd>(c?TC_LOD[1]:(TC_LOD[0]+TC_LOD[1])/2),d:d2+(tcIn(cx*TCS,-2,cz*TCS,cx*TCS+TCS,9,cz*TCS+TCS,6)?0:1e7)+(c?2e7:0)});}
+  if(TNEED.length){TNEED.sort((p,q)=>p.d-q.d);const t0=performance.now(),first=tcFirst;
+    for(const q of TNEED){tcBuild(q.cx,q.cz,q.lod);if(!first&&performance.now()-t0>TC_MS)break;}
+    if(first)TSTAT.first=performance.now()-t0;}
+  tcFirst=false;
+  if(TCH.size>TC_MAX){const old=[];for(const[k,c]of TCH)if(c.used!==tcFrame)old.push([k,c,Math.hypot(ex-c.cx*TCS-TCS/2,ez-c.cz*TCS-TCS/2)]);old.sort((p,q)=>q[2]-p[2]);
+    for(let i=0;i<old.length&&TCH.size>TC_MAX;i++){const c=old[i][1];if(c.b)gl.deleteBuffer(c.b);if(c.wb)gl.deleteBuffer(c.wb);TCH.delete(old[i][0]);}}
+  const np=fogCut>0?7:6;TVIS.length=0;
+  for(const c of TCH.values()){if(c.used!==tcFrame||!tcIn(c.x0,c.y0,c.z0,c.x1,c.y1,c.z1,np))continue;const cx=(c.x0+c.x1)/2,cy=(c.y0+c.y1)/2,cz=(c.z0+c.z1)/2;c.d=V[3]*cx+V[7]*cy+V[11]*cz+V[15];TVIS.push(c);}
+  TVIS.sort((p,q)=>p.d-q.d);let nv=0;for(const c of TVIS){drawBuf(c.b,c.n);nv+=c.n;}
+  TSTAT.vis=TVIS.length;TSTAT.cache=TCH.size;TSTAT.verts=nv;
+}
+function drawTerrainW(){for(const c of TVIS)if(c.wn)drawBuf(c.wb,c.wn);}
 
 /* ================= Figuren ================= */
 function tint(c,t,k){return k<=0?c:[c[0]+(t[0]-c[0])*k,c[1]+(t[1]-c[1])*k,c[2]+(t[2]-c[2])*k];}
@@ -1264,7 +1355,7 @@ function drawHero(mesh,h){
   if(h.xmas&&!(L.hat>=5&&!helm))santaHat(mesh,base,1,1);   // Weihnachtshüte ab 5 (mods/xmas.js) ersetzen die Skin-Mütze
   run(HOOK.heroDraw,mesh,base,h);
 }
-function camBlocked(x,y,z){for(const s of solids){if((!s.opaque&&!s.sp)||s.dead)continue;if(y<s.top&&x>s.x0-.25&&x<s.x1+.25&&z>s.z0-.25&&z<s.z1+.25)return true;}return false;}
+function camBlocked(x,y,z){for(const s of BIGW?solidsIn(x-.3,z-.3,x+.3,z+.3,SGP):solids){if((!s.opaque&&!s.sp)||s.dead)continue;if(y<s.top&&x>s.x0-.25&&x<s.x1+.25&&z>s.z0-.25&&z<s.z1+.25)return true;}return false;}
 
 /* ================= Meldungen ================= */
 function toast(t){if(CAMK.qt&&CAMK.qt(t,0))return;const e=$('toast');e.textContent=t;e.hidden=false;toastT=2.8;}
@@ -1396,7 +1487,7 @@ function updateShots(dt){
         const head=a.y>z.y+1.5*zs,l=Math.hypot(a.vx,a.vz)||1;z.kx+=a.vx/l*5;z.kz+=a.vz/l*5;if(a.fire)z.burn=20;z.byBow=true;
         hurtZombie(z,a.dmg*(head?1.5:1),true,head);z.byBow=false;SND.hit();hit=true;break;}
       if(hit){a.life=0;break;}
-      for(const so of solids){if(so.dead||so.zOnly||a.y>=so.top||a.x<so.x0||a.x>so.x1||a.z<so.z0||a.z>so.z1)continue;
+      for(const so of BIGW?solidsIn(a.x,a.z,a.x,a.z,SGP):solids){if(so.dead||so.zOnly||a.y>=so.top||a.x<so.x0||a.x>so.x1||a.z<so.z0||a.z>so.z1)continue;
         if(so.sp)hitSpawner(so.sp,a.dmg);else if(!so.opaque)continue;
         a.life=0;break;}
     }}
@@ -1419,7 +1510,8 @@ function mapReset(){
 }
 function distBox(x,z,b){const dx=x-clamp(x,b.x0,b.x1),dz=z-clamp(z,b.z0,b.z1);return Math.hypot(dx,dz);}
 function collide(o,r,isZ){
-  for(let pass=0;pass<2;pass++)for(const s of solids){
+  const L=BIGW?solidsIn(o.x-r-1.5,o.z-r-1.5,o.x+r+1.5,o.z+r+1.5,SGA):solids;
+  for(let pass=0;pass<2;pass++)for(const s of L){
     if(s.dead||(s.zOnly&&!isZ)||o.y>=s.top-.01||(s.bot!=null&&(o.y||0)+1.9<=s.bot))continue;   // s.bot: Unterkante (Etagen, mods/verstecken.js)
     const cx=clamp(o.x,s.x0,s.x1),cz=clamp(o.z,s.z0,s.z1),dx=o.x-cx,dz=o.z-cz,d2=dx*dx+dz*dz;
     if(d2>=r*r)continue;
@@ -1781,9 +1873,11 @@ function render(){
   gl.uniformMatrix4fv(uVP,false,VP);gl.uniform3f(uFogC,MOD.sky[0],MOD.sky[1],MOD.sky[2]);
   let skyOn=false;if(HOOK.sky.length&&state!=='menu'){skyM.reset();run(HOOK.sky,skyM,ex,ey,ez);if(skyM.n){skyOn=true;gl.uniform2f(uFog,1e6,2e6);gl.uniform3f(uLight,1,1,1);gl.depthMask(false);upload(bufH,skyM,gl.DYNAMIC_DRAW);drawBuf(bufH,skyM.n);gl.depthMask(true);}}
   gl.uniform2f(uFog,MOD.fog[0],MOD.fog[1]);gl.uniform3f(uLight,MOD.light[0],MOD.light[1],MOD.light[2]);
-  drawStatic(skyOn||!(MOD.fog[1]>MOD.fog[0])?0:MOD.fog[1]+1,ex,ey,ez);   // 12.12.: nur sichtbare Felder (hinter dem Nebel-Ende nur, wenn kein Himmel-Netz da ist)
+  {const fc=BIGW?(MOD.fog[1]>MOD.fog[0]?Math.min(MOD.fog[1]+1,TC_FAR):TC_FAR):skyOn||!(MOD.fog[1]>MOD.fog[0])?0:MOD.fog[1]+1;   // bigmap: in großen Welten immer bis zum Nebel-Ende
+  drawStatic(fc,ex,ey,ez);   // 12.12.: nur sichtbare Felder (hinter dem Nebel-Ende nur, wenn kein Himmel-Netz da ist)
+  if(BIGW)drawTerrain(fc,ex,ez);}
   buildDynamic(yaw);upload(bufD,dyn,gl.DYNAMIC_DRAW);drawBuf(bufD,dyn.n);
-  gl.enable(gl.BLEND);gl.depthMask(false);drawBuf(bufW,nW);upload(bufT,dynT,gl.DYNAMIC_DRAW);drawBuf(bufT,dynT.n);gl.depthMask(true);gl.disable(gl.BLEND);
+  gl.enable(gl.BLEND);gl.depthMask(false);drawBuf(bufW,nW);if(BIGW)drawTerrainW();upload(bufT,dynT,gl.DYNAMIC_DRAW);drawBuf(bufT,dynT.n);gl.depthMask(true);gl.disable(gl.BLEND);
   if(state!=='menu'&&!camMode&&!CAMK.ov){gl.clear(gl.DEPTH_BUFFER_BIT);buildHand();upload(bufH,hand,gl.DYNAMIC_DRAW);gl.uniformMatrix4fv(uVP,false,M.persp(1.05,asp,.05,10));gl.uniform2f(uFog,1e5,2e5);drawBuf(bufH,hand.n);}
 }
 
@@ -1839,8 +1933,27 @@ function updateHud(){
   $('miniLock').hidden=!!S.maps[S.world];$('miniLock').textContent='Karte gibt es im Shop für '+fmt(W.mapPrice)+' Münzen';
   checkQuest();checkAch();
 }
+/* bigmap: Minikarte der großen Welt: Ausschnitt um dich (72 mal 30 Kacheln), Boden aus einem kleinen Bild (1 Punkt pro Kachel).
+   G.miniFull(ctx,breite,höhe) malt die ganze Karte (große Karte in mods/qol.js). Mods malen über HOOK.mini wie bisher (w rechnet Blöcke in Punkte um) */
+let miniBase=null;
+const miniCol=t=>W.miniCol&&W.miniCol[t]?W.miniCol[t]:t==='G'?(W.lava?'#4a4346':'#5fb03c'):t==='W'?(W.lava?'#e2571c':'#3f8fe0'):t==='H'?'#77797d':t==='B'?'#8a5a2c':RAMP[t]?'#b9bbbf':'#9a9c9e';
+function miniBaseGet(){if(miniBase)return miniBase;const c=document.createElement('canvas');c.width=MAPW;c.height=MAPH;const x=c.getContext('2d'),img=x.createImageData(MAPW,MAPH),d=img.data,cc={};
+  for(let z=0;z<MAPH;z++){const r=MAP[z];for(let i=0;i<MAPW;i++){const t=r[i];let q=cc[t];if(!q){const h=miniCol(t);q=cc[t]=/^#[0-9a-f]{6}$/i.test(h)?hex(h):[.5,.5,.5];}const j=(z*MAPW+i)*4;d[j]=q[0]*255;d[j+1]=q[1]*255;d[j+2]=q[2]*255;d[j+3]=255;}}
+  x.putImageData(img,0,0);return miniBase=c;}
+function miniMarks(c,w,big){
+  if(S.drop&&S.drop.w===S.world){c.fillStyle='#7fe0ff';c.fillRect(w(S.drop.x)-2,w(S.drop.z)-2,5,5);}
+  for(const s of spawners){c.fillStyle=s.dead?'rgba(0,0,0,.25)':s.mc||'#000';const q=s.big?5:3;c.fillRect(w(s.x)-q,w(s.z)-q,q*2,q*2);}
+  if(!big)for(const d of drops){c.fillStyle=d.it?'#ffffff':'#f4c430';c.fillRect(w(d.x)-1,w(d.z)-1,3,3);}
+  c.fillStyle='#d21f1f';if(!big)for(const z of zombies)if(z.dying<=0)c.fillRect(w(z.x)-1,w(z.z)-1,3,3);run(HOOK.mini,c,w,big);
+  c.strokeStyle='#fff';c.lineWidth=2;for(const cp of S.corpses){if((cp.w||0)!==S.world)continue;const x=w(cp.x),z=w(cp.z);c.beginPath();c.moveTo(x-3,z-3);c.lineTo(x+3,z+3);c.moveTo(x+3,z-3);c.lineTo(x-3,z+3);c.stroke();}
+  const s=big?1.6:1;c.save();c.translate(w(P.x),w(P.z));c.rotate(P.yaw);c.scale(s,s);c.fillStyle='#fff';c.strokeStyle='#000';c.lineWidth=1;c.beginPath();c.moveTo(0,-6);c.lineTo(4,4);c.lineTo(-4,4);c.closePath();c.fill();c.stroke();c.restore();}
+function drawMiniBig(){const cv2=$('mini'),c=cv2.getContext('2d'),k=4,tw=cv2.width/k,th=cv2.height/k;
+  const ox=clamp(P.x/TILE-tw/2,0,Math.max(0,MAPW-tw)),oz=clamp(P.z/TILE-th/2,0,Math.max(0,MAPH-th));
+  c.imageSmoothingEnabled=false;c.fillStyle='#222';c.fillRect(0,0,cv2.width,cv2.height);c.drawImage(miniBaseGet(),ox,oz,tw,th,0,0,cv2.width,cv2.height);
+  c.save();c.translate(-ox*k,-oz*k);miniMarks(c,v=>v/TILE*k,false);c.restore();}
+function miniFull(c,cw,chh){c.imageSmoothingEnabled=false;c.drawImage(miniBaseGet(),0,0,MAPW,MAPH,0,0,cw,chh);const k=cw/MAPW;miniMarks(c,v=>v/TILE*k,true);}
 function drawMini(){
-  if(!S.maps[S.world])return;const c=$('mini').getContext('2d'),k=6;
+  if(!S.maps[S.world])return;if(BIGW){drawMiniBig();return;}const c=$('mini').getContext('2d'),k=6;
   for(let z=0;z<MAPH;z++)for(let x=0;x<MAPW;x++){const t=MAP[z][x];c.fillStyle=W.miniCol&&W.miniCol[t]?W.miniCol[t]:t==='G'?(W.lava?'#4a4346':'#5fb03c'):t==='W'?(W.lava?'#e2571c':'#3f8fe0'):t==='H'?'#77797d':t==='B'?'#8a5a2c':RAMP[t]?'#b9bbbf':'#9a9c9e';c.fillRect(x*k,z*k,k,k);}
   const w=v=>v/TILE*k;
   c.fillStyle='#e0a85a';c.fillRect(w(3),w(55),w(10),w(8));c.fillStyle='#2f9d46';c.fillRect(w(19),w(55),w(6),w(3));c.fillStyle='#f4c430';c.fillRect(w(2),w(72),w(6),w(6));
@@ -2202,7 +2315,7 @@ function frame(now){
 }
 if(!gl){$('menuNote').textContent='Dein Browser unterstützt kein WebGL. Das Spiel kann hier leider nicht starten.';$('btnPlay').disabled=true;}
 else{glInit();loadWorld(0);menuInit();requestAnimationFrame(frame);}
-const G={TIMEK,ARROW_X,HOOK,MOD,P,M,Mesh,ZT,ZCOLS,ZFACES,WORLDS,WORLD_LV,FENCES,SKINS,FOODS,BOWS,SWORDS,AMATS,WORKERS,workerPos,SPR,PAL,LAGER_SPAWN,GATE,TILE,WX,WZ,keys,T_GRASS,T_SIDE,T_ERDE,T_STEIN,T_WASSER,T_LAVA,T_SPAWN,
+const G={TIMEK,ARROW_X,HOOK,MOD,P,M,Mesh,ZT,ZCOLS,ZFACES,WORLDS,WORLD_LV,FENCES,SKINS,FOODS,BOWS,SWORDS,AMATS,WORKERS,workerPos,SPR,PAL,LAGER_SPAWN,GATE,TILE,get WX(){return WX;},get WZ(){return WZ;},get MAPW(){return MAPW;},get MAPH(){return MAPH;},get BIG(){return BIGW;},solidsIn,miniFull,get TSTAT(){return TSTAT;},dirtyChunks(){tcClear();},keys,T_GRASS,T_SIDE,T_ERDE,T_STEIN,T_WASSER,T_LAVA,T_SPAWN,
   get S(){return S;},get W(){return W;},get LX(){return LX;},get state(){return state;},get time(){return time;},get zombies(){return zombies;},get spawners(){return spawners;},get drops(){return drops;},get solids(){return solids;},get fenceBoxes(){return fenceBoxes;},get parts(){return parts;},get camMode(){return camMode;},get touch(){return touchMode;},get resetT(){return resetT;},set resetT(v){if(v>0)resetT=v;},
   $,clamp,rnd,hash,hex,fmt,tr1,esc,tint,biped,santaHat,tileAt,groundAt,HIGH,losBlocked,inLager,onPath,LAGER_PATHS,LAGER_LAMPS,LAGER_KEEP,LAGER_OLD,LAGER_BIG,distBox,collide,
   toast,banner,floatText,puff,beep,noise,SND,addCoins,gainXp,xpNeed,maxHp,stamMax,strength,damage,bowDamage,armorHp,armorRed,luck,
@@ -2347,6 +2460,7 @@ window.MVZ={G,mod(name,fn){try{fn(G);}catch(e){console.error('Erweiterung '+name
 <script src="mods/hcmehr2.js"></script>
 <script src="mods/hcmp.js"></script>
 <script src="mods/hcmehr3.js"></script>
+<script src="mods/hcorte.js"></script>
 <script src="mods/schlag.js"></script>
 <script src="mods/magie.js"></script>
 </body>

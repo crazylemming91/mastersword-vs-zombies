@@ -34,7 +34,8 @@ MVZ.mod('hcmehr3',function(G){
       cold:40,freeze:15,                            // unter 40: kalt (zittern, Ausdauer), unter 15: sehr kalt
       stam:.35,                                     // kalt: Ausdauer sinkt zusätzlich um 0,35 pro Sekunde
       hit:45,                                       // sehr kalt: alle 45 s werden Arme oder Füße eine Stufe schlechter
-      jacke:.4,muetze:.25},                         // Jacke: 40 % weniger Kälte, Mütze: 25 % weniger
+      jacke:.4,muetze:.25,                          // Jacke: 40 % weniger Kälte, Mütze: 25 % weniger /* bigmap */
+      snow:.2,snowNight:.15},                       /* bigmap: im Schnee am Tag −0,2 pro Sekunde, nachts noch −0,15 dazu */
     CLOTH:{muetze:{schnur:2},jacke:{schnur:4,holz:2}},
     /* 2. Haltbarkeit (Treffer, beim Bogen Schüsse) */
     DUR:{messer:60,stick:50,bogen:40,speer:45,axt:35},
@@ -64,7 +65,8 @@ MVZ.mod('hcmehr3',function(G){
     LOOT:{tanke:{flick:1,holz:2,apfel:2,pfeile:8},schule:{schnur:3,samenK:3,apfel:2},kh:{verband:2,pflaster:3,kraut:2,gm:.3}},   // gm: 30 % ein Gegenmittel
     /* 6. Flucht */
     BOAT:{hole:{holz:4,schnur:1},film:8},
-    BATTERY:[188.4,28.6]                            // Batterie in der Höhle (UG1, hinterer Raum)
+    BATTERY:[188.4,28.6],                           // Batterie in der Höhle (UG1, hinterer Raum) /* bigmap */
+    PART_MIL:true                                   /* bigmap: Schiffsschraube liegt jetzt im Militärlager (nicht mehr in der Funk-Kiste) */
   };
 
   /* ================= Orte ================= */
@@ -75,6 +77,10 @@ MVZ.mod('hcmehr3',function(G){
       loot:[80,72.8],lootName:'Fundkiste',first:{werkzeug:1,muetze:1}},
     {id:'kh',name:'Krankenhaus',x0:29,z0:51.5,x1:42,z1:61.5,door:['w',56.5],col:[.93,.93,.9],col2:[.85,.85,.83],roof:[.55,.6,.62],
       loot:[40.3,53.6],lootName:'Medizinschrank',first:{}}];
+  /* bigmap: die drei Orte stehen auf der großen Karte woanders (Versatz aus hcwelt SITES) */
+  const SITE=id=>(HC.SITES&&HC.SITES[id])||{dx:0,dz:0}; /* bigmap */
+  for(const p of PL){const o=SITE(p.id);p.dx=o.dx;p.dz=o.dz;p.x0+=o.dx;p.x1+=o.dx;p.z0+=o.dz;p.z1+=o.dz; /* bigmap */
+    p.door=[p.door[0],p.door[1]+(p.door[0]==='n'||p.door[0]==='s'?o.dx:o.dz)];p.loot=[p.loot[0]+o.dx,p.loot[1]+o.dz];} /* bigmap */
   const PLI={};for(const p of PL){PLI[p.id]=p;p.cx=(p.x0+p.x1)/2;p.cz=(p.z0+p.z1)/2;}
   const placeAt=(x,z)=>{for(const p of PL)if(x>p.x0&&x<p.x1&&z>p.z0&&z<p.z1)return p;return null;};
   HC.shade=(x,z)=>!!placeAt(x,z);
@@ -83,18 +89,21 @@ MVZ.mod('hcmehr3',function(G){
     tanke:[[57.95,15.95,61.5,16.7,2,[.45,.47,.5]],[65.3,16.6,68.15,17.5,1.1,[.55,.35,.2]],[58.5,19.6,61.5,20.3,1.7,[.5,.52,.56]],[64.8,19.6,67.8,20.3,1.7,[.5,.52,.56]]],
     schule:[[71.3,66.1,72.7,66.9,.8],[74.3,66.1,75.7,66.9,.8],[77.3,66.1,78.7,66.9,.8],[71.3,69.1,72.7,69.9,.8],[74.3,69.1,75.7,69.9,.8],[77.3,69.1,78.7,69.9,.8],[73.5,72.6,77.5,73.5,.9,[.5,.32,.18]],[79.3,73.3,80.7,74.5,.8,[.55,.33,.14]]],
     kh:[[30.9,51.95,32.1,54.3,.6,[.95,.95,.97]],[33.9,51.95,35.1,54.3,.6,[.95,.95,.97]],[36.9,51.95,38.1,54.3,.6,[.95,.95,.97]],[39.3,51.95,41.55,52.6,2,[.92,.92,.95]],[30.9,58.7,32.1,61.05,.6,[.95,.95,.97]],[33.9,58.7,35.1,61.05,.6,[.95,.95,.97]]]};
-  const PUMPS=[[60.5,24.2],[66.5,24.2]];
+  for(const id in FURN){const o=SITE(id);FURN[id]=FURN[id].map(f=>[f[0]+o.dx,f[1]+o.dz,f[2]+o.dx,f[3]+o.dz,f[4],f[5]]);}   /* bigmap */
+  const PUMPS=[[60.5,24.2],[66.5,24.2]].map(q0=>[q0[0]+SITE('tanke').dx,q0[1]+SITE('tanke').dz]); /* bigmap */
   /* Boot am Fluss (oben rechts), Steg am Ufer */
-  const BOAT={x0:84.7,z0:9.7,x1:89.6,z1:12.5,cx:87.1,cz:11.1,ix:83.3,iz:11.1};
-  const GARDEN={x0:21.9,z0:9.9,x1:27.9,z1:15.9,bag:[21.3,16.5]};
-  const HBOX=[8.6,16.4];                       // Horde-Kiste vor dem Haus
+  const OX=HC.OX||0,OZ=HC.OZ||0;   /* bigmap: Boot, Garten und Horde-Kiste gehören zum Haus-Stück (verschoben) */
+  const BOAT={x0:OX+84.7,z0:OZ+9.7,x1:OX+89.6,z1:OZ+12.5,cx:OX+87.1,cz:OZ+11.1,ix:OX+83.3,iz:OZ+11.1}; /* bigmap */
+  const GARDEN={x0:OX+21.9,z0:OZ+9.9,x1:OX+27.9,z1:OZ+15.9,bag:[OX+21.3,OZ+16.5]}; /* bigmap */
+  const HBOX=[OX+8.6,OZ+16.4];                 // Horde-Kiste vor dem Haus /* bigmap */
+  CFG.GARDEN.plots=CFG.GARDEN.plots.map(c=>[c[0]+OX,c[1]+OZ]); /* bigmap */
 
   /* ================= Namen ================= */
   const WPN=['messer','stick','bogen','speer','axt'];
   const WN=()=>{const o={};for(const k of WPN)o[k]=(HC.CFG.WP[k]&&HC.CFG.WP[k].name)||k;o.schild='Holzschild';return o;};
   const MATN={holz:'Holz',stein:'Steine',schnur:'Schnur'};
   const PARTS=[['werkzeug','Werkzeugkiste','in der Schule'],['benzin','Benzinkanister','in der Tankstelle'],['batterie','Batterie','in der Höhle (UG1, ganz hinten)'],
-    ['schraube','Schiffsschraube','in einer Kiste vom Fallschirm (Funkgerät)'],['schluessel','Bootsschlüssel','beim Unbekannten ganz unten in der Höhle']];
+    ['schraube','Schiffsschraube',CFG.PART_MIL?'im Militärlager (Kommando-Haus)':'in einer Kiste vom Fallschirm (Funkgerät)'],['schluessel','Bootsschlüssel','beim Unbekannten ganz unten in der Höhle']]; /* bigmap */
   const PARTN={};for(const p of PARTS)PARTN[p[0]]=p[1];
   const STEPS=[['werkzeug','Werkzeugkiste hinlegen'],['loch','Loch im Boot flicken'],['schraube','Schiffsschraube anbauen'],['batterie','Batterie einbauen'],['benzin','Benzin einfüllen'],['schluessel','Schlüssel stecken']];
   const BADGES=[{id:'horde',t:'Überstehe eine große Horde',b:'Hausverteidiger',L:'V'},{id:'garten',t:'Ernte 3-mal im Garten',b:'Gärtner',L:'G'},
@@ -191,7 +200,9 @@ body.touch .hm3Md{width:24px;height:24px;font-size:11px;border-width:2px}body.to
     if(nearFire()){d=W.fire;why='feuer';}
     else if(HC.inHouse(P.x,P.z)){let full=false;try{const m=M1();full=!!(m&&m.full());}catch(e){}d=full?W.houseFull:W.house;why='haus';}
     else if(HC.inCave(P.x,P.z)){d=0;why='hoehle';}
+    else if(placeAt(P.x,P.z)&&placeAt(P.x,P.z).warm){d=W.house;why='huette';}   /* bigmap: warme Hütte */
     else if(placeAt(P.x,P.z)||inShop){d=day?W.shade:0;why='dach';}
+    else if(HC.inSnow&&HC.inSnow(P.x,P.z)){d=-(W.snow+(day?0:W.snowNight+(wx==='regen'?W.rainNight:W.night)));why='schnee';}   /* bigmap: Schnee ist kalt */
     else if(wx==='hitze'&&day){d=W.heat;why='hitze';}
     else if(!day){d=-(wx==='regen'?W.rainNight:W.night);why=wx==='regen'?'regennacht':'nacht';}
     else if(wx==='regen'){d=-W.rain;why='regen';}
@@ -353,7 +364,7 @@ body.touch .slot .hm3d{height:4px;bottom:2px;left:4px;right:4px}`);
     beep(82,1.2,'sawtooth',.07,-20);setTimeout(()=>beep(62,1.4,'sawtooth',.06,-10),600);rowSig='';}
   function hordeSpot(){const Hs=HC.HOUSE,cx=(Hs.x0+Hs.x1)/2,cz=(Hs.z0+Hs.z1)/2,a0=Math.random()*6.283;
     for(let t=0;t<24;t++){const a=a0+rnd(-.5,.5),d=rnd(CFG.HORDE.r[0],CFG.HORDE.r[1]),x=cx+Math.cos(a)*d,z=cz+Math.sin(a)*d;
-      const tl=G.tileAt(x,z);if((tl!=='G'&&tl!=='F')||x<3||z<3||x>125||z>77||HC.inHouse(x,z)||placeAt(x,z))continue;
+      const tl=G.tileAt(x,z);if((tl!=='G'&&tl!=='F')||x<3||z<3||x>G.WX-3||z>G.WZ-3||HC.inCave(x,z)||HC.inHouse(x,z)||placeAt(x,z))continue;   /* bigmap */
       const p={x,y:0,z};G.collide(p,.45,true);if(hyp(p.x-x,p.z-z)<.05)return[x,z,a];}return null;}
   function aliveHc(){let n=0;for(const z of G.zombies)if(HC.alive(z)&&HC.isHc(z))n++;return n;}
   function hordeSpawn(dt){
@@ -399,6 +410,7 @@ body.touch .slot .hm3d{height:4px;bottom:2px;left:4px;right:4px}`);
       else if((k==='holz'||k==='stein'||k==='schnur'||k==='kraut')&&x){x[k]+=n;got.push(n+' '+(k==='kraut'?'Kräuter':MATN[k]));}
       else if(k==='samenK'||k==='samenA'){h[k]+=n;got.push(n+' '+(k==='samenK'?'Karottensamen':(n>1?'Apfelkerne':'Apfelkern')));}
       else if(k==='flick'){h.flick+=n;got.push(n+' Flickzeug');}
+      else if(k==='karotte'){h.karotte+=n;got.push(n+(n>1?' Karotten':' Karotte'));}   /* bigmap: Karotten vom Bauernhof */
       else if(k==='gm'){const m=M2();if(m&&Math.random()<n){m.H().gm++;got.push('1 Gegenmittel');}}
       else if(k==='jacke'||k==='muetze'){if(!h.cloth[k]){h.cloth[k]=1;got.push(k==='jacke'?'eine dicke Jacke':'eine Strickmütze');}}
       else if(PARTN[k]){if(!h.parts[k]){h.parts[k]=1;got.push(PARTN[k]+' (für das Boot!)');}}}
@@ -411,19 +423,19 @@ body.touch .slot .hm3d{height:4px;bottom:2px;left:4px;right:4px}`);
     if(!inW())return '';const p=PLI[id],h=H3();if(!p)return '';
     const left=lootLeft(id);if(left>0){const t='Der '+p.lootName+' ist leer. In '+tage(left)+' ist wieder etwas da.';say(t);return t;}
     h.loot[id]=HC.run().day;
-    const inh=Object.assign({},CFG.LOOT[id]);if(!h.got[id]){h.got[id]=1;Object.assign(inh,p.first);}
+    const inh=Object.assign({},CFG.LOOT[id]||{});if(!h.got[id]){h.got[id]=1;Object.assign(inh,p.first);} /* bigmap */
     const got=give(inh);
-    const d=D();d.orte[id]=1;if(PL.every(q0=>d.orte[q0.id]))badge('orte');
+    const d=D();d.orte[id]=1;if(PL.filter(q0=>!q0.extra).every(q0=>d.orte[q0.id]))badge('orte');   /* bigmap: Abzeichen nur für die drei alten Orte */
     try{if(G.SND.chest)G.SND.chest(1);else G.SND.quest();}catch(e){}G.puff(p.loot[0],1,p.loot[1],[1,.85,.3],12);
     const t=p.lootName+': '+(got.length?got.join(', '):'nur Staub')+'.';say(t);G.save();return t;}
   function placesTick(){
     if(guest()||HC.inCave(P.x,P.z))return;
     for(const p of PL){const d=hyp(P.x-p.cx,P.z-p.cz);if(d>CFG.PLACES.near)continue;if(G.time<(nestAt[p.id]||0))continue;
       nestAt[p.id]=G.time+CFG.PLACES.again;
-      const want=G.touch?CFG.PLACES.zTouch:CFG.PLACES.z[p.id];let have=0;for(const z of G.zombies)if(HC.alive(z)&&z.hcPlace===p.id)have++;
+      const want=p.zn!==undefined?(G.touch?Math.min(p.zn,p.znTouch!==undefined?p.znTouch:CFG.PLACES.zTouch):p.zn):(G.touch?CFG.PLACES.zTouch:CFG.PLACES.z[p.id]);   /* bigmap: neue Orte bringen eigene Zahlen mit */let have=0;for(const z of G.zombies)if(HC.alive(z)&&z.hcPlace===p.id)have++;
       const cap=G.touch?CFG.HORDE.capTouch:CFG.HORDE.cap;let n=Math.min(want-have,cap-aliveHc());
       for(let t=0;t<30&&n>0;t++){const x=rnd(p.x0+1,p.x1-1),z=rnd(p.z0+1,p.z1-1);if(hyp(x-P.x,z-P.z)<4)continue;const o={x,y:0,z};G.collide(o,.45,true);if(hyp(o.x-x,o.z-z)>.05)continue;
-        const zo=HC.spawnHC(HC.pickKind(),x,z,{aggro:false,hcPlace:p.id});if(zo){zo.home={x:p.cx,z:p.cz,count:1,free:true};n--;}}}}
+        const zo=HC.spawnHC(p.zk?p.zk():HC.pickKind(),x,z,{aggro:false,hcPlace:p.id});if(zo){zo.home={x:p.cx,z:p.cz,count:1,free:true};n--;}}}} /* bigmap */
   function darkInside(){const p=placeAt(P.x,P.z);if(!p||HC.bright)return;const MOD=G.MOD,k=CFG.PLACES.dark;for(let j=0;j<3;j++)MOD.light[j]*=k;MOD.fog[0]*=.5;MOD.fog[1]*=.55;}
 
   /* ================= 6. Flucht ================= */
@@ -498,7 +510,7 @@ body.touch #hm3Film b{font-size:17px}`);
   /* ================= Funk-Kisten, Truhen, Boss ================= */
   function cratesTick(){const m=M1();if(!m)return;let cs;try{cs=m.X().crates;}catch(e){return;}const h=H3();
     for(const c of cs){if(c.st!==2||c._hm3)continue;c._hm3=1;const inh=c.k==='funk'?{samenK:2}:{samenA:1};
-      if(c.k==='funk'&&!h.parts.schraube)inh.schraube=1;const got=give(inh);
+      if(c.k==='funk'&&!h.parts.schraube&&!CFG.PART_MIL)inh.schraube=1;   /* bigmap */const got=give(inh);
       if(got.length)HC.later(2.4,()=>{say('In der Kiste war auch: '+got.join(', ')+'.');if(inh.schraube)beep(740,.12,'triangle',.04,120);});}}
   {const oc=HC.onChest;HC.onChest=function(c){try{if(oc)oc.apply(this,arguments);}finally{try{const got=give({samenA:1});HC.later(4.2,()=>say('Unten in der Truhe lag noch '+got.join(', ')+'. Pflanz ihn im Garten!'));}catch(e){err(e);}}};}
   HOOK.kill.push(z=>{if(!inW()||!z||!z.hcBoss)return;const h=H3();if(h.parts.schluessel)return;h.parts.schluessel=1;rowSig='';
@@ -544,7 +556,7 @@ body.touch #hm3Film b{font-size:17px}`);
     if(w!==HC.idx)return null;const out=[];
     IT.plots=CFG.GARDEN.plots.map((c,i)=>{const it={id:'hm3-beet',x:c[0],z:c[1],r:1.6,txt:'Rechtsklick: Beet '+(i+1),tt:'Antippen: Beet '+(i+1),use(){plotBox(i);}};out.push(it);return it;});
     out.push(IT.bag={id:'hm3-bag',x:GARDEN.bag[0],z:GARDEN.bag[1],r:1.5,txt:'Rechtsklick: Samentüte nehmen',tt:'Antippen: Samentüte nehmen',use(){say(takeBag());}});
-    for(const p of PL)out.push(IT.places[p.id]={id:'hm3-'+p.id,x:p.loot[0],z:p.loot[1],r:2,txt:'Rechtsklick: '+p.lootName+' durchsuchen',tt:'Antippen: '+p.lootName+' durchsuchen',use(){loot(p.id);}});
+    for(const p of PL)if(p.loot)out.push(IT.places[p.id]={id:'hm3-'+p.id,x:p.loot[0],z:p.loot[1],r:2,txt:'Rechtsklick: '+p.lootName+' durchsuchen',tt:'Antippen: '+p.lootName+' durchsuchen',use(){loot(p.id);}}); /* bigmap */
     out.push(IT.boat={id:'hm3-boot',x:BOAT.ix,z:BOAT.iz,r:3,txt:'Rechtsklick: Das alte Boot',tt:'Antippen: Das alte Boot',use(){boatBox();}});
     out.push(IT.bat={id:'hm3-batt',x:CFG.BATTERY[0],z:CFG.BATTERY[1],r:2.2,txt:'Rechtsklick: Batterie nehmen',tt:'Antippen: Batterie nehmen',use(){takeBattery();}});
     out.push(IT.hbox={id:'hm3-hbox',x:-99,z:-99,r:-1,txt:'Rechtsklick: Horde-Kiste öffnen',tt:'Antippen: Horde-Kiste öffnen',use(){openHbox();}});
@@ -582,7 +594,7 @@ body.touch #hm3Row{margin-top:3px;gap:3px;font-size:10px}body.touch #hm3Row .wb{
 
   /* ================= Karte ================= */
   HOOK.mini.push((c,w)=>{if(!inW())return;try{
-    for(const p of PL){c.fillStyle='#000';c.fillRect(w(p.x0)-1,w(p.z0)-1,w(p.x1)-w(p.x0)+2,w(p.z1)-w(p.z0)+2);c.fillStyle=p.id==='kh'?'#e8e8e8':p.id==='schule'?'#d8b048':'#c03a2a';c.fillRect(w(p.x0),w(p.z0),w(p.x1)-w(p.x0),w(p.z1)-w(p.z0));}
+    for(const p of PL){c.fillStyle='#000';c.fillRect(w(p.x0)-1,w(p.z0)-1,w(p.x1)-w(p.x0)+2,w(p.z1)-w(p.z0)+2);c.fillStyle=p.mini||(p.id==='kh'?'#e8e8e8':p.id==='schule'?'#d8b048':'#c03a2a');c.fillRect(w(p.x0),w(p.z0),w(p.x1)-w(p.x0),w(p.z1)-w(p.z0));} /* bigmap */
     c.fillStyle='#6b4526';c.fillRect(w(BOAT.x0),w(BOAT.z0),w(BOAT.x1)-w(BOAT.x0),w(BOAT.z1)-w(BOAT.z0));
     c.fillStyle='#4a8a2a';c.fillRect(w(GARDEN.x0),w(GARDEN.z0),w(GARDEN.x1)-w(GARDEN.x0),w(GARDEN.z1)-w(GARDEN.z0));}catch(e){err(e);}});
 
@@ -609,26 +621,28 @@ body.touch #hm3Row{margin-top:3px;gap:3px;font-size:10px}body.touch #hm3Row .wb{
     for(const f of FURN[p.id]||[]){const c=f[5]||[.55,.38,.22];m.box(null,f[0],0,f[1],f[2],f[4],f[3],c);}
     if(p.id==='tanke'){
       for(const [x,z] of PUMPS){m.box(null,x-.3,0,z-.35,x+.3,1.6,z+.35,[.85,.15,.12]);m.box(null,x-.22,.95,z+.35,x+.22,1.4,z+.37,[.15,.2,.22]);m.box(null,x+.3,.6,z-.1,x+.42,.9,z+.1,DARK);}
-      m.box(null,p.x0-.2,3.55,22.2,p.x1+.2,3.85,25.6,[.92,.92,.9]);m.box(null,p.x0-.2,3.85,22.2,p.x1+.2,4.05,25.6,[.82,.12,.1]);
-      for(const x of[p.x0+.4,p.x1-.6])m.box(null,x,0,25,x+.2,3.55,25.2,[.75,.75,.78]);
-      m.box(null,p.x1+1.5,0,24.5,p.x1+1.7,4.2,24.7,[.4,.4,.42]);m.box(null,p.x1+1,4.2,24.2,p.x1+2.2,5.4,25,[.85,.15,.12]);m.box(null,p.x1+1.25,4.5,25,p.x1+1.95,5.1,25.02,[1,.85,.2]);
-      for(let i=0;i<4;i++)m.box(null,58.7+i*.7,1.75,19.65,59.2+i*.7,2.05,20.25,i%2?[.3,.5,.8]:[.9,.7,.2]);}
+      const Z=p.dz,X0=p.dx;   /* bigmap: alte Zahlen + Versatz */
+      m.box(null,p.x0-.2,3.55,Z+22.2,p.x1+.2,3.85,Z+25.6,[.92,.92,.9]);m.box(null,p.x0-.2,3.85,Z+22.2,p.x1+.2,4.05,Z+25.6,[.82,.12,.1]); /* bigmap */
+      for(const x of[p.x0+.4,p.x1-.6])m.box(null,x,0,Z+25,x+.2,3.55,Z+25.2,[.75,.75,.78]); /* bigmap */
+      m.box(null,p.x1+1.5,0,Z+24.5,p.x1+1.7,4.2,Z+24.7,[.4,.4,.42]);m.box(null,p.x1+1,4.2,Z+24.2,p.x1+2.2,5.4,Z+25,[.85,.15,.12]);m.box(null,p.x1+1.25,4.5,Z+25,p.x1+1.95,5.1,Z+25.02,[1,.85,.2]); /* bigmap */
+      for(let i=0;i<4;i++)m.box(null,X0+58.7+i*.7,1.75,Z+19.65,X0+59.2+i*.7,2.05,Z+20.25,i%2?[.3,.5,.8]:[.9,.7,.2]);} /* bigmap */
     if(p.id==='schule'){
-      m.box(null,73,1,74.55,78,2.3,74.6,[.12,.3,.18]);m.box(null,73,.95,74.5,78,1,74.6,WOOD);
+      const X0=p.dx,Z=p.dz;m.box(null,X0+73,1,Z+74.55,X0+78,2.3,Z+74.6,[.12,.3,.18]);m.box(null,X0+73,.95,Z+74.5,X0+78,1,Z+74.6,WOOD);   /* bigmap */
       const cx=p.cx,cz=p.cz;m.box(null,cx-1,HT+.7,cz-1,cx+1,HT+2.4,cz+1,p.col);m.box(null,cx-1.3,HT+2.4,cz-1.3,cx+1.3,HT+2.7,cz+1.3,p.roof);m.box(null,cx-.3,HT+1.1,cz-1.02,cx+.3,HT+1.8,cz-1,[.85,.7,.2]);
       m.box(null,p.x0-.8,0,p.z0-.8,p.x0-.65,4.8,p.z0-.65,[.7,.7,.72]);m.box(null,p.x0-.65,3.9,p.z0-.75,p.x0+.6,4.7,p.z0-.7,[.2,.4,.85]);
-      for(const [x,z] of[[72,66.5],[75,66.5],[78,66.5],[72,69.5],[75,69.5],[78,69.5]])m.box(null,x-.25,0,z+.55,x+.25,.5,z+1.05,WOOD2);}
+      for(const [x,z] of[[72,66.5],[75,66.5],[78,66.5],[72,69.5],[75,69.5],[78,69.5]].map(q0=>[q0[0]+X0,q0[1]+Z]))m.box(null,x-.25,0,z+.55,x+.25,.5,z+1.05,WOOD2);} /* bigmap */
     if(p.id==='kh'){
       const cross=(x,y,z,nx)=>{if(nx){m.box(null,x,y-.15,z-.55,x+.04,y+.15,z+.55,RED);m.box(null,x,y-.55,z-.15,x+.04,y+.55,z+.15,RED);}else{m.box(null,x-.55,y-.15,z,x+.55,y+.15,z+.04,RED);m.box(null,x-.15,y-.55,z,x+.15,y+.55,z+.04,RED);}};
       cross(p.x0-.05,2.4,p.cz+3,true);cross(p.cx,2.4,p.z1,false);cross(p.cx,2.4,p.z0-.05,false);
       m.box(null,p.cx-1.4,HT+.7,p.cz-.3,p.cx+1.4,HT+.75,p.cz+.3,WHITE);m.box(null,p.cx-.3,HT+.7,p.cz-1.4,p.cx+.3,HT+.75,p.cz+1.4,WHITE);
       for(const f of FURN.kh.filter(f=>f[4]<1))m.box(null,f[0]+.1,f[4],f[1]+.1,f[2]-.1,f[4]+.15,f[1]+.7,[.85,.88,.95]);
-      for(let i=0;i<3;i++)m.box(null,39.5,.4+i*.55,52.62,41.4,.46+i*.55,52.66,[.5,.7,.9]);}
+      for(let i=0;i<3;i++)m.box(null,p.dx+39.5,.4+i*.55,p.dz+52.62,p.dx+41.4,.46+i*.55,p.dz+52.66,[.5,.7,.9]);}   /* bigmap */
+    if(p.draw)try{p.draw(m,p);}catch(e){err(e);}   /* bigmap: eigene Einrichtung neuer Orte */
   }
   function drawBoatStatic(m){
     /* Steg vom Ufer zum Boot */
-    for(let x=80.4;x<85;x+=.62)m.box(null,x,x<84?0:-.08,10.55,x+.55,x<84?.1:.04,11.65,x%1.24<.62?WOOD:WOOD2);
-    for(const z of[10.5,11.6])m.box(null,84,-.9,z,84.18,.4,z+.18,WOOD2);
+    for(let x=80.4;x<85;x+=.62)m.box(null,OX+x,x<84?0:-.08,OZ+10.55,OX+x+.55,x<84?.1:.04,OZ+11.65,x%1.24<.62?WOOD:WOOD2);   /* bigmap */
+    for(const z of[10.5,11.6])m.box(null,OX+84,-.9,OZ+z,OX+84.18,.4,OZ+z+.18,WOOD2); /* bigmap */
     /* Garten: Zaun-Pfosten und Erde */
     const Gd=GARDEN;for(let x=Gd.x0;x<=Gd.x1+.01;x+=1.5)for(const z of[Gd.z0,Gd.z1])m.box(null,x-.07,0,z-.07,x+.07,.7,z+.07,WOOD2);
     for(let z=Gd.z0+1.5;z<Gd.z1;z+=1.5)for(const x of[Gd.x0,Gd.x1])m.box(null,x-.07,0,z-.07,x+.07,.7,z+.07,WOOD2);
@@ -641,7 +655,7 @@ body.touch #hm3Row{margin-top:3px;gap:3px;font-size:10px}body.touch #hm3Row .wb{
   HOOK.solids.push((add,world)=>{if(world!==HC.idx)return;const op={opaque:true};
     for(const p of PL){wallsOf(p,(a,b,c,d)=>add(a,b,c,d,HT,op));for(const f of FURN[p.id]||[])add(f[0],f[1],f[2],f[3],f[4]);}
     for(const [x,z] of PUMPS)add(x-.3,z-.35,x+.3,z+.35,1.6);
-    add(PLI.tanke.x0+.4,25,PLI.tanke.x0+.6,25.2,3.5);add(PLI.tanke.x1-.6,25,PLI.tanke.x1-.4,25.2,3.5);add(PLI.tanke.x1+1.5,24.5,PLI.tanke.x1+1.7,24.7,4.2);
+    {const T=PLI.tanke,Z=T.dz;add(T.x0+.4,Z+25,T.x0+.6,Z+25.2,3.5);add(T.x1-.6,Z+25,T.x1-.4,Z+25.2,3.5);add(T.x1+1.5,Z+24.5,T.x1+1.7,Z+24.7,4.2);}   /* bigmap */
     add(BOAT.x0,BOAT.z0,BOAT.x1,BOAT.z1,1.1);});
 
   /* ================= Zeichnen: Pflanzen, Boot, Kisten (bewegt) ================= */
@@ -674,11 +688,11 @@ body.touch #hm3Row{margin-top:3px;gap:3px;font-size:10px}body.touch #hm3Row .wb{
   HOOK.render.push((d,dT)=>{
     if(!inW())return;dynT=dT;try{
       const h=H3(),near=(a,b,r)=>Math.abs(a-P.x)<r&&Math.abs(b-P.z)<r;
-      if(near(25,13,50))CFG.GARDEN.plots.forEach((c,i)=>drawPlant(d,c,h.plots[i]));
+      if(near(OX+25,OZ+13,50))CFG.GARDEN.plots.forEach((c,i)=>drawPlant(d,c,h.plots[i])); /* bigmap */
       if(!h.bag&&near(GARDEN.bag[0],GARDEN.bag[1],40)){const [x,z]=GARDEN.bag;d.box(null,x-.18,.9,z+.02,x+.18,1.25,z+.1,[.95,.92,.8]);d.box(null,x-.1,1,z+.1,x+.1,1.15,z+.11,[.95,.5,.1]);}
       if(film)drawBoat(d,film.x,film.z,h,true);else if(near(BOAT.cx,BOAT.cz,80))drawBoat(d,BOAT.cx,BOAT.cz,h,false);
       /* Kisten in den Orten */
-      for(const p of PL){if(!near(p.loot[0],p.loot[1],40))continue;const full=lootLeft(p.id)<=0,[x,z]=p.loot;
+      for(const p of PL){if(!p.loot||!near(p.loot[0],p.loot[1],40))continue;const full=lootLeft(p.id)<=0,[x,z]=p.loot; /* bigmap */
         if(full)dT.box(null,x-.06,2.3+Math.sin(G.time*3+x)*.1,z-.06,x+.06,2.7+Math.sin(G.time*3+x)*.1,z+.06,[1,.85,.3],.45);}
       if(!h.parts.batterie&&near(CFG.BATTERY[0],CFG.BATTERY[1],25)){const [x,z]=CFG.BATTERY;d.box(null,x-.35,0,z-.25,x+.35,.5,z+.25,[.15,.15,.17]);d.box(null,x-.25,.5,z-.12,x-.12,.6,z+.02,RED);d.box(null,x+.12,.5,z-.12,x+.25,.6,z+.02,[.2,.3,.8]);
         dT.box(null,x-.4,.2,z-.4,x+.4,1.2,z+.4,[.6,.8,1],.15+.08*Math.sin(G.time*3));}
@@ -728,12 +742,18 @@ body.touch #hm3Row{margin-top:3px;gap:3px;font-size:10px}body.touch #hm3Row .wb{
   /* Eigene Sachen neu (zum Beispiel Ein-Leben-Neustart im gemeinsamen Lauf): Welt-Sachen (Boot, Beute, Garten, Horde) bleiben */
   function resetPersonal(){const h=H3();h.warm=CFG.WARM.max;h.coldT=0;h.coldS=0;h.cloth={};h.dur={};h.durW={};h.samenK=0;h.samenA=0;h.karotte=0;h.flick=0;shiver=0;rowSig='';slotSig='';}
 
+  /* bigmap: neue Orte von anderen Mods (mods/hcorte.js). Muss beim Laden aufgerufen werden.
+     o: {id,name,x0,z0,x1,z1,door:['n'|'s'|'w'|'e',at],col,col2,roof,loot:[x,z]|null,lootName,inh:{...},first:{...},furn:[[x0,z0,x1,z1,h,col]],
+         zn,znTouch,zk:()=>Art,warm,mini,draw(m,p)} */
+  function addPlace(o){const p=Object.assign({col:[.7,.66,.6],col2:[.62,.58,.52],roof:[.4,.3,.25],first:{},extra:true,dx:0,dz:0},o); /* bigmap */
+    p.cx=(p.x0+p.x1)/2;p.cz=(p.z0+p.z1)/2;PL.push(p);PLI[p.id]=p;FURN[p.id]=p.furn||[];if(p.inh)CFG.LOOT[p.id]=p.inh;return p;} /* bigmap */
+
   /* ================= Für Tests und andere Mods ================= */
   G.shared.hcmehr3={CFG,PL:PLI,PLACES:PL,BOAT,GARDEN,HBOX,PARTS,STEPS,BADGES,FURN,data:D,H:H3,
     warmRate,warmTick,clothMul,makeCloth,dur,durMax,wear,broken,fix,fixWhy,useFlick,
     plant,water,harvest,eatCarrot,takeBag,plotBox,
     startHorde,hordeNow(day){const d=day||HC.run().day;startHorde(d);return H3().horde;},endHorde,isHordeDay,isBig,hordeN,daysToHorde,
-    loot,lootLeft,placeAt,give,resetNests(){for(const k in nestAt)delete nestAt[k];},takeBattery,openHbox,
+    loot,lootLeft,placeAt,give,addPlace,resetNests(){for(const k in nestAt)delete nestAt[k];},takeBattery,openHbox, /* bigmap */
     stepWhy,doStep,boatReady,boatBox,startFilm,endFilm,newRun,openTafel,closeBox,
     netState,netApply,packOut,packIn,resetPersonal,
     get film(){return film;},get shiver(){return shiver;},get boxOpen(){return bxOpen;},IT,row:rowEl,coldEl};

@@ -269,19 +269,24 @@ MVZ.mod('hcmp',function(G){
       if(!mul)mul=more().hp;if(mul>1&&z.hp>=z.max){z.max*=mul;z.hp=z.max;z.hcMore=mul;}}
   });
   let moreT=3,moreFT=5;
+  /* bigmap: auf der großen Karte sind Mitspieler oft weiter weg. Zombies erscheinen auch bei Mitspielern bis 70 Blöcke vom Gastgeber,
+     und Zombies bei einem Mitspieler verschwinden nicht, nur weil der Gastgeber weit weg ist (vorher 40) */
+  const MATE_R=70; /* bigmap */
+  HC.nearMate=(x,z,r)=>{for(const m of mates())if(hyp(m.x-x,m.z-z)<r)return true;return false;}; /* bigmap */
   function spotNear(cx,cz){const C=HC.CFG.SPAWN_R;
     for(let t=0;t<14;t++){const a=Math.random()*6.283,d=rnd(C[0],C[1]),x=cx+Math.cos(a)*d,z=cz+Math.sin(a)*d;
-      if(G.tileAt(x,z)!=='G'||x<3||z<3||x>125||z>G.WZ-2||HC.inHouse(x,z)||HC.inForest(x,z))continue;const S=HC.SHOP;if(x>S.x0-1&&x<S.x1+1&&z>S.z0-1&&z<S.z1+1)continue;
+      if(G.tileAt(x,z)!=='G'||x<3||z<3||x>G.WX-3||z>G.WZ-2||HC.inCave(x,z)||HC.inHouse(x,z)||HC.inForest(x,z))continue;const S=HC.SHOP;if(x>S.x0-1&&x<S.x1+1&&z>S.z0-1&&z<S.z1+1)continue; /* bigmap */
       let near=hyp(x-P.x,z-P.z)<C[0]*.8;for(const r of mates())if(hyp(x-r.x,z-r.z)<C[0]*.8)near=true;if(near)continue;
       const p={x,y:0,z};G.collide(p,.45,true);if(hyp(p.x-x,p.z-z)<.05)return[x,z];}return null;}
   function moreSpawn(dt){
     if(isGuest()||!online())return;const L=mates();if(!L.length)return;const m=more();if(m.f<=0)return;
     let nOw=0,nF=0;for(const z of G.zombies){if(!HC.alive(z)||!HC.isHc(z)||z.hcFloor)continue;if(z.hcForest)nF++;else nOw++;}
     if(!HC.isDay&&!HC.inCave(P.x,P.z)){moreT-=dt;if(moreT<=0){moreT=HC.CFG.NIGHT_EVERY/m.f;
-      if(nOw<m.night){const c=[[P.x,P.z]].concat(L.filter(r=>!HC.inCave(r.x,r.z)&&hyp(r.x-P.x,r.z-P.z)<40).map(r=>[r.x,r.z]));const o=c[Math.floor(Math.random()*c.length)];
+      if(nOw<m.night){const c=[[P.x,P.z]].concat(L.filter(r=>!HC.inCave(r.x,r.z)&&hyp(r.x-P.x,r.z-P.z)<MATE_R).map(r=>[r.x,r.z]));const o=c[Math.floor(Math.random()*c.length)]; /* bigmap */
         const p=spotNear(o[0],o[1]);if(p){const zo=HC.spawnHC(HC.pickKind(),p[0],p[1],{aggro:true,hcMoreSp:true});if(zo)zo._al=true;}}}}
-    const F=HC.FOREST;if(P.x>F.x0-34&&P.z>F.z0-34&&!HC.inCave(P.x,P.z)){moreFT-=dt;if(moreFT<=0){moreFT=HC.CFG.FOREST_EVERY/m.f;
-      if(nF<m.forest)for(let t=0;t<14;t++){const x=rnd(F.x0+2,F.x1-3),z=rnd(F.z0+2,F.z1-2),d=hyp(x-P.x,z-P.z);if(d<12||d>40||G.tileAt(x,z)!=='F')continue;
+    /* bigmap: Wald gibt es überall auf der großen Karte: Wald-Kachel im Ring 12 bis 40 um dich */
+    if(!HC.inCave(P.x,P.z)){moreFT-=dt;if(moreFT<=0){moreFT=HC.CFG.FOREST_EVERY/m.f; /* bigmap */
+      if(nF<m.forest)for(let t=0;t<14;t++){const a=Math.random()*6.283,d=rnd(12,40),x=P.x+Math.cos(a)*d,z=P.z+Math.sin(a)*d;if(G.tileAt(x,z)!=='F')continue; /* bigmap */
         const p={x,y:0,z};G.collide(p,.45,true);if(hyp(p.x-x,p.z-z)>.05)continue;HC.spawnHC(HC.pickKind(),x,z,{aggro:false,hcForest:true,hcMoreSp:true});break;}}}
   }
 

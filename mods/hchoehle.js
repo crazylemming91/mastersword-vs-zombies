@@ -51,7 +51,9 @@ MVZ.mod('hchoehle',function(G){
       zs:[],boss:[150,70],tp:{x:141.2,z:65.6},
       up:{x:189.1,z:64.4},arrive:{x:186,z:66.5,yaw:-R2}}};
   const KEYS=['eg','ug1','ug2','ug3'];
-  const ENT={x:126.4,z:67.25,out:{x:123.6,z:67.25,yaw:-R2}};          // Höhleneingang in der Felswand (Wiese unten rechts)
+  /* bigmap: der Eingang ist jetzt in einer Bucht am Felsgebirge links oben (vorher x 126,4, z 67,25). Die Höhle selbst bleibt, wo sie war */
+  const EDX=-24,EDZ=32; /* bigmap */
+  const ENT={x:126.4+EDX,z:67.25+EDZ,out:{x:123.6+EDX,z:67.25+EDZ,yaw:-R2}};          // Höhleneingang in der Felswand /* bigmap */
   const GATES={cage:{x0:179,z0:12.4,x1:183,z1:12.8},stairs:{x0:186,z0:14.8,x1:190,z1:15.2}};
   const TORCH={eg:[[138.15,6],[138.15,15],[157,8.15],[165,2.15],[178,2.15],[189.85,9.8],[172,18.85],[150,3.15]],
     ug1:[[138.15,26],[151.85,24],[157,25.15],[180,27.15],[189.85,33],[146,38.85],[167,31.15]],
@@ -70,7 +72,8 @@ MVZ.mod('hchoehle',function(G){
       for(const key of runs){seen.add(key);const a=act.get(key);if(a)a.z1=z+1;else{const [s,e]=key.split(',').map(Number);act.set(key,{x0:GX0+s,z0:z,x1:GX0+e,z1:z+1});}}
       for(const [key,a] of act)if(!seen.has(key)){WALLS.push(a);act.delete(key);}}}
   for(const r of FL.ug2.inner)WALLS.push({x0:r[0],z0:r[1],x1:r[2],z1:r[3]});
-  const floorOf=(x,z)=>{if(x<136)return null;for(const k of KEYS){const f=FL[k];if(z>=f.z0&&z<f.z1)return k;}return null;};
+  const floorOf=(x,z)=>{if(x<136||x>192||z>80)return null;   /* bigmap: nur im Höhlen-Bereich */
+  for(const k of KEYS){const f=FL[k];if(z>=f.z0&&z<f.z1)return k;}return null;}; /* bigmap */
 
   /* ================= Zustand ================= */
   function C(){const r=HC.run();let c=r.cave;if(!c||typeof c!=='object')c=r.cave={};
@@ -132,7 +135,7 @@ MVZ.mod('hchoehle',function(G){
     gs.cage=add(GATES.cage.x0,GATES.cage.z0,GATES.cage.x1,GATES.cage.z1,CFG.WALL_H,{opaque:true,hcGate:1});
     gs.stairs=add(GATES.stairs.x0,GATES.stairs.z0,GATES.stairs.x1,GATES.stairs.z1,CFG.WALL_H,{opaque:true,hcGate:1});
     /* Höhleneingang: zwei Felspfeiler vor der Wand */
-    add(125.8,64.3,128.6,65.4,5,op);add(125.8,69.1,128.6,70.2,5,op);
+    add(125.8+EDX,64.3+EDZ,128.6+EDX,65.4+EDZ,5,op);add(125.8+EDX,69.1+EDZ,128.6+EDX,70.2+EDZ,5,op);   /* bigmap */
     gs.cage.dead=cageOpen();gs.stairs.dead=egStairs();gateSig=gs.cage.dead+'|'+gs.stairs.dead;
   }
   function gates(){if(!gs.cage)return;const a=cageOpen(),b=egStairs(),s=a+'|'+b;if(s===gateSig)return;gateSig=s;gs.cage.dead=a;gs.stairs.dead=b;try{G.refresh();}catch(e){err(e);}}
@@ -171,9 +174,10 @@ MVZ.mod('hchoehle',function(G){
     /* Fackeln */
     for(const k of KEYS)for(const t of TORCH[k]){m.box(null,t[0]-.06,1.6,t[1]-.06,t[0]+.06,2.3,t[1]+.06,[.42,.28,.15]);m.box(null,t[0]-.11,2.3,t[1]-.11,t[0]+.11,2.55,t[1]+.11,[1,.62,.15]);}
     /* Höhleneingang draußen: Felsbogen mit schwarzer Öffnung */
-    m.box(null,125.8,0,64.3,128.6,5,65.4,ROCK,1,T);m.box(null,125.8,0,69.1,128.6,5,70.2,ROCK,1,T);m.box(null,125.6,3.6,64.1,128.6,5.4,70.4,ROCK2,1,T);
-    m.box(null,127.4,0,65.4,128.2,3.6,69.1,DARK);
-    for(let i=0;i<5;i++){const x=126.9-i*.02,z=65.6+i*.8;m.box(null,x-.04,3.2,z,x+.04,3.6,z+.06,[.9,.9,.85]);}   // spitze Steine oben
+    {const X=EDX,Z=EDZ;   /* bigmap */
+    m.box(null,125.8+X,0,64.3+Z,128.6+X,5,65.4+Z,ROCK,1,T);m.box(null,125.8+X,0,69.1+Z,128.6+X,5,70.2+Z,ROCK,1,T);m.box(null,125.6+X,3.6,64.1+Z,128.6+X,5.4,70.4+Z,ROCK2,1,T); /* bigmap */
+    m.box(null,127.4+X,0,65.4+Z,128.2+X,3.6,69.1+Z,DARK); /* bigmap */
+    for(let i=0;i<5;i++){const x=126.9-i*.02+X,z=65.6+i*.8+Z;m.box(null,x-.04,3.2,z,x+.04,3.6,z+.06,[.9,.9,.85]);}}   // spitze Steine oben /* bigmap */
   }
   const bars=(dyn,g,col)=>{const n=Math.round((g.x1-g.x0)/.5);for(let i=0;i<=n;i++){const x=g.x0+i*(g.x1-g.x0)/n;dyn.box(null,x-.05,0,(g.z0+g.z1)/2-.05,x+.05,CFG.WALL_H,(g.z0+g.z1)/2+.05,col);}
     dyn.box(null,g.x0,1.1,g.z0+.08,g.x1,1.25,g.z1-.08,col);dyn.box(null,g.x0,2.7,g.z0+.08,g.x1,2.85,g.z1-.08,col);};
