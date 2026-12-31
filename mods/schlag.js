@@ -27,10 +27,13 @@ MVZ.mod('schlag',function(G){
     /* Vorschlag Balance: die Farbe gibt einen Zuschlag auf die bisherige Münzzahl des Zombies: Faktor = 1 + (Wert − 1) × 2 %.
        Gelb ×1 (wie bisher), Blau ×1,14, Rot ×1,18, Grün ×1,48, Lila ×1,98. Im Mittel ×1,098 (knapp 10 % mehr Zombie-Münzen). */
     BONUS:.02,
+    DARK:.72,                                 // 31.12. (Vater): Zombie-Münzen haben dieselben Farben wie die anderen Münzen, nur dunkler. Wie dunkel: Vorschlag
     STAR:.8,                                  // Vorschlag: so lange leuchten Stern und Schwert-Blitz
     FX_MAX:10                                 // Vorschlag: höchstens so viele Sterne gleichzeitig
   };
   const PSUM=CFG.COINS.reduce((a,c)=>a+c.p,0);
+  const darkCol=c=>G.hex(c.col).map(v=>v*CFG.DARK);                                   // Farbe der Zombie-Münze (Boden)
+  const cssCol=(c,k)=>'rgb('+G.hex(c.col).map(v=>Math.round(v*CFG.DARK*(k||1)*255)).join(',')+')';   // dieselbe Farbe für das Symbol im Inventar
   const coinF=c=>1+(c.v-1)*CFG.BONUS;
   const MEAN=CFG.COINS.reduce((a,c)=>a+c.p/PSUM*coinF(c),0);
   const DEF={mode:'normalo',hint:false,cc:{gelb:0,blau:0,rot:0,gruen:0,lila:0},stars:0};
@@ -116,7 +119,7 @@ MVZ.mod('schlag',function(G){
     try{
       if(!z||inHC()||z.net)return;
       /* Bunte Münzen (nur Abenteuer) */
-      if(!inParty()&&z.t&&z.t.coins>0){const c=pickCoin();z.coinDrop={f:coinF(c),col:G.hex(c.col),cls:'mz'+c.id,id:c.id};D().cc[c.id]++;}
+      if(!inParty()&&z.t&&z.t.coins>0){const c=pickCoin();z.coinDrop={f:coinF(c),col:darkCol(c),cls:'mz'+c.id,id:c.id};D().cc[c.id]++;}
       /* Mit dem Schwert besiegt: Stern und Blitz */
       const bySword=reward&&(z._fxC==='schwert'||(swordIn()&&G.time===swingT));
       if(bySword&&Math.hypot(z.x-P.x,z.z-P.z)<40){const s=(z.t&&z.t.size)||1;
@@ -154,7 +157,7 @@ MVZ.mod('schlag',function(G){
     o+=G.row(h,sw('#9fd7ff'),'Halbkreisschlag','×1,25 Schaden, ×0,75 Tempo, trifft bis zu 5 Zombies vor dir',h?'<b class="schlagOn">gewählt</b>':G.act('Wählen','schlag:halb'));
     o+=G.row(!h,sw('#e9e4d8'),'Normalo','Alles wie immer',!h?'<b class="schlagOn">gewählt</b>':G.act('Wählen','schlag:normalo'));
     o+=G.grp('Bunte Münzen von Zombies');
-    o+='<div class="schlagMz">'+CFG.COINS.map(c=>'<span><i style="background:'+c.col+'"></i>'+c.name+' '+c.v+' · '+(c.p/PSUM*100).toFixed(1).replace('.',',')+' % <em>('+G.fmt(d.cc[c.id]||0)+')</em></span>').join('')+'</div>';
+    o+='<div class="schlagMz">'+CFG.COINS.map(c=>'<span><i style="background:'+cssCol(c)+';border-color:'+cssCol(c,.6)+'"></i>'+c.name+' '+c.v+' · '+(c.p/PSUM*100).toFixed(1).replace('.',',')+' % <em>('+G.fmt(d.cc[c.id]||0)+')</em></span>').join('')+'</div>';
     return o;}
   if(!G.tabExt('iswords',invHtml))G.invTab({id:'schlag',label:'Schlag',render:invHtml});
   HOOK.shopAct.push((k,a)=>{if(k!=='schlag')return false;setMode(a[1]);return true;});
@@ -165,7 +168,7 @@ MVZ.mod('schlag',function(G){
 .fl.mzgelb{color:#ffd23a}.fl.mzblau{color:#5aa8ff}.fl.mzrot{color:#ff5a4e}.fl.mzgruen{color:#4fe060}.fl.mzlila{color:#c37bff;font-size:22px}
 .schlagOn{color:#9be06a;font-size:12px}
 .schlagMz{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;padding:2px 4px 6px}
-.schlagMz span{white-space:nowrap}.schlagMz i{display:inline-block;width:11px;height:11px;border-radius:50%;border:1px solid #000;margin-right:4px;vertical-align:-1px}
+.schlagMz span{white-space:nowrap}.schlagMz i{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid #000;margin-right:4px;vertical-align:-1px}
 .schlagMz em{opacity:.6;font-style:normal}
 #touch #tSchlag{right:4px;bottom:118px;width:40px;height:56px;border-radius:10px;font-size:8.5px;line-height:1.15;display:none}
 body.touch.schlag-sw #touch #tSchlag{display:block}
@@ -182,6 +185,6 @@ body.touch.hcw-on #touch #tSchlag{display:none}
     if(!d.hint&&G.S.level>=2){d.hint=true;setTimeout(()=>{try{if(G.state==='play')G.toast('Neu: Halbkreisschlag! Wähle ihn im Inventar bei den Schwertern oder mit N.');}catch(e){}},9000);}});
 
   /* ================= Für Tests ================= */
-  G.shared.schlag={CFG,PSUM,MEAN,data:D,setMode,toggle,pickCoin,coinF,get mode(){return D().mode;},get phase(){return phase;},get kind(){return kind;},SEQ,pick,get fx(){return fx;},arc,
+  G.shared.schlag={CFG,PSUM,MEAN,data:D,setMode,toggle,pickCoin,coinF,darkCol,cssCol,get mode(){return D().mode;},get phase(){return phase;},get kind(){return kind;},SEQ,pick,get fx(){return fx;},arc,
     handFn,armFn};
 });
