@@ -20,7 +20,7 @@ MVZ.mod('kart',function(G){
     BAL:3,BALMAX:5,                          // Ballons am Anfang, höchstens
     SPIN:1.1,PROT:2.6,                       // Drehen nach einem Treffer, danach geschützt
     BOX_RE:5,SLOTS:2,TRAP_T:35,
-    HEAD:5,SW_CD:7,COPV:.95,                // Räuber und Gendarm: Vorsprung, Schalter-Pause, Tempo der Gendarmen
+    HEAD:5,SW_CD:7,COPV:.95,COPBOT:[.85,.9],COPREST:[4,3],COPBOX:[3,0],HERO:[.8,.3], // Räuber und Gendarm: Vorsprung, Schalter-Pause, Tempo der Gendarmen, Bot-Gendarmen langsamer und Pause nach einem Fang (2 Teams, 3 Teams), so viele Bot-Gendarmen holen zuerst Kisten, Mut zum Befreien
     GOLD_T:20,GOLD_MIN:5,GOLD_CD:1.2,CARV:.95, // Diebstahl: so lange halten, Rest nach Verlust, Klau-Pause, Tempo mit Schatz
     BOT:[{v:.8,aim:.5,use:2.6,think:.8},{v:.91,aim:.26,use:1.5,think:.5},{v:1,aim:.12,use:.8,think:.32}]
   };
@@ -278,9 +278,10 @@ MVZ.mod('kart',function(G){
     const box=()=>x.it.length<1?boxGoal(ctx,d):null,at2=e=>{b.tg=e;const o=s.k[e];return{x:o.x,z:o.z,y:o.y};};
     if(md==='raub'){
       if(isCop(s,d)){const slotN=d%CFG.TEAM,jail=X.d.some(q=>q.jail);if(slotN===6&&jail&&s.set.lv>1){const a=G.time*.5;g={x:CAGE.x+Math.cos(a)*7,z:CAGE.z+Math.sin(a)*7,y:Y0};const n=nearest(s,d,e=>foe(e)&&hyp(s.k[e].x-CAGE.x,s.k[e].z-CAGE.z)<16);if(n[0]>=0)g=at2(n[0]);}
+        else if(slotN>=7-CFG.COPBOX[s.set.tm-2]&&x.it.length<1)g=box();
         else{const taken={};for(let e=0;e<s.n;e++)if(e!==d&&isCop(s,e)&&X.b[e].tg>=0)taken[X.b[e].tg]=(taken[X.b[e].tg]||0)+1;let bt=-1,bs=1e9;for(let e=0;e<s.n;e++){if(!foe(e)||X.d[e].gh>0)continue;const q=dist(me,s.k[e])+(taken[e]||0)*14;if(q<bs){bs=q;bt=e;}}if(bt>=0)g=at2(bt);}}
       else{const cops=[];for(let e=0;e<s.n;e++)if(isCop(s,e))cops.push(e);const n=nearest(s,d,e=>isCop(s,e)),jail=X.d.filter(q=>q.jail).length;
-        if(n[1]<11+s.set.lv*2)g=flee(ctx,d,cops);else if(jail>0&&s.sw<=0&&b.brave<.3+jail*.14)g={x:CAGE.x,z:CAGE.z,y:Y0};else g=box()||flee(ctx,d,cops);}}
+        const hero=jail>0&&s.sw<=0&&b.brave<CFG.HERO[s.set.tm-2]+jail*.14;if(n[1]<(hero?s.set.tm===2?5:9:11+s.set.lv*2))g=flee(ctx,d,cops);else if(hero)g={x:CAGE.x,z:CAGE.z,y:Y0};else g=box()||flee(ctx,d,cops);}}
     else if(md==='dieb'){const c=s.g.c;
       if(c===d){const l=[];for(let e=0;e<s.n;e++)if(foe(e))l.push(e);g=flee(ctx,d,l);}
       else if(c<0)g={x:s.g.x,z:s.g.z,y:s.g.y};
@@ -305,7 +306,7 @@ MVZ.mod('kart',function(G){
     /* festgefahren: kurz zurück */
     b.stuck+=dt;if(b.stuck>.9){b.stuck=0;if(hyp(k.x-b.lx,k.z-b.lz)<1&&k.sp<=0){b.rev=.75;b.rs=Math.random()<.5?-1:1;}b.lx=k.x;b.lz=k.z;}
     if(b.rev>0){b.rev-=dt;gas=-1;st=b.rs;if(b.rev<=0)b.th=0;}
-    const mul=L.v*(isCop(s,d)?CFG.COPV:1)*(s.g&&s.g.c===d?CFG.CARV:1);
+    const mul=L.v*(isCop(s,d)?CFG.COPV*CFG.COPBOT[s.set.tm-2]:1)*(s.g&&s.g.c===d?CFG.CARV:1);
     drive(k,{gas,st,dr:false},dt,mul);
     for(let e=0;e<s.n;e++)if(e!==d&&!X.d[e].jail)push(k,s.k[e]);
     /* Sachen benutzen */
@@ -340,7 +341,7 @@ MVZ.mod('kart',function(G){
     if(s.rl<=0||(md==='raub'&&s.ts.every((v,t)=>t===s.cop||v===0)))endRound(ctx);}
   function raubTick(ctx){const s=ctx.s,X=ctx.X;
     if(s.hd<=0)for(let c=0;c<s.n;c++){if(!isCop(s,c)||X.d[c].sp>0)continue;for(let e=0;e<s.n;e++){if(isCop(s,e)||protectedD(ctx,e))continue;if(dist(s.k[c],s.k[e])<1.9){if(X.d[e].sh>0){X.d[e].sh=0;X.d[e].prot=1.5;ctx.fx({k:'sh',d:e});continue;}
-          X.d[e].jail=1;X.d[e].it=[];X.d[e].sp=0;addPt(ctx,c,1);X.d[c].sp=1;X.b[c].rest=1.4;ctx.fx({k:'jail',d:e,by:c});tp(ctx,e,cagePos(e),1);}}}
+          X.d[e].jail=1;X.d[e].it=[];X.d[e].sp=0;addPt(ctx,c,1);X.d[c].sp=1;X.b[c].rest=CFG.COPREST[s.set.tm-2];ctx.fx({k:'jail',d:e,by:c});tp(ctx,e,cagePos(e),1);}}}
     if(s.sw<=0&&X.d.some(x=>x.jail))for(let e=0;e<s.n;e++){if(isCop(s,e)||X.d[e].jail||X.d[e].sp>0)continue;const q=s.k[e];if(hyp(q.x-CAGE.x,q.z-CAGE.z)<1.7&&q.y<Y0+1){let n=0;X.d.forEach((x,d)=>{if(x.jail){x.jail=0;x.prot=3.5;n++;}});s.sw=CFG.SW_CD;addPt(ctx,e,n);ctx.fx({k:'free',d:e,c:n});break;}}}
   function diebTick(ctx,dt){const s=ctx.s,X=ctx.X,g=s.g;
     if(g.c>=0){const k=s.k[g.c],t=team(s,g.c);g.x=k.x;g.z=k.z;g.y=k.y;s.cd[t]=Math.max(0,s.cd[t]-dt);X.gs=(X.gs||0)+dt;if(X.gs>=1){X.gs-=1;addPt(ctx,g.c,1);}
@@ -371,8 +372,9 @@ MVZ.mod('kart',function(G){
   function pinP(){const k=L.k;if(!k)return;P.x=k.x;P.z=k.z;P.y=k.y;P.vy=0;P.kx=P.kz=0;P.yaw=k.yaw;P.pitch=0;P.root=Math.max(P.root||0,.3);P.eyeUp=-300;P.sit=null;}
   function camOv(){const k=L.k;if(!k)return null;const now=performance.now()/1000,dt=Math.min(.1,now-(L.ct||now));L.ct=now;
     let a=k.yaw+(k.dr?-k.dr*.12:0)-L.cy;L.cy+=a*Math.min(1,dt*(6+(k.dr?-1:0)));
-    const h=k.y-Y0,near=at(cOf(k.x),rOf(k.z)),low=h<HI*.6&&'BC'.includes(near)&&!L.jail;
-    const want=6.4+(k.bo>0?1:0),up=low?2:3.3;let D0=1;const fx=Math.sin(L.cy),fz=-Math.cos(L.cy);
+    const h=k.y-Y0,near=at(cOf(k.x),rOf(k.z)),want=6.4+(k.bo>0?1:0),fx=Math.sin(L.cy),fz=-Math.cos(L.cy);
+    let low=h<HI*.6&&!L.jail&&'BC'.includes(near);if(!low&&!L.jail&&h<HI*.6)for(let q=1;q<=want&&!low;q+=.7)low='BC'.includes(at(cOf(k.x-fx*q),rOf(k.z-fz*q)));   /* auch kurz nach der Bruecke tief bleiben, sonst klebt die Kamera am Fahrzeug */
+    const up=low?2:3.3;let D0=1;
     for(let q=1;q<=want;q+=.35){const x=k.x-fx*q,z=k.z-fz*q,c=at(cOf(x),rOf(z)),g=c==='#'||c==='P'?(edge(cOf(x),rOf(z))?5:2.4):floorAt(x,z,h+STEP);const y=h+.9+(up-.9)*q/want;if(g>y-.2&&g<50)break;if(!low&&h<HI*.6&&'BC'.includes(c)&&y>HI-.8)break;D0=q;}
     const c=L.cam||(L.cam={d:D0,u:up,y:k.y});c.d+=(D0-c.d)*Math.min(1,dt*(D0<c.d?16:4));c.u+=(up*(.45+.55*c.d/want)-c.u)*Math.min(1,dt*7);c.y+=(k.y-c.y)*Math.min(1,dt*9);
     return L.eye={x:k.x-fx*c.d,y:c.y+Math.max(1.5,c.u),z:k.z-fz*c.d,yaw:L.cy,pitch:-.24};}
