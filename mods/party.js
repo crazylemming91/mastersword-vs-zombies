@@ -161,7 +161,7 @@ MVZ.mod('party',function(G){
     const def=game(gid);if(!def)return false;
     const lk=locked(def);if(lk){G.toast(lk);return false;}   /* def.lock(): Text, wenn das Spiel noch gesperrt ist (z. B. Flucht ab Level 2) */
     const hn=1+(role()==='host'?realPeers().length:0);if(hn>def.max){G.toast('Dieses Spiel geht nur mit höchstens '+def.max+' Spielern.');return false;}
-    const pl=opts&&opts.pl||roster(Math.max(def.max,CFG.n));
+    const pl=opts&&opts.pl||(def.mkPl&&callM(def,'mkPl',roster(CFG.n)))||roster(Math.max(def.max,CFG.n));   /* def.mkPl(Liste): eigene Teilnehmer-Liste (Kart: nur echte Spieler) */
     gseq++;evN=0;lastSent='';
     const ctx=mkCtx(def,pl,true);
     const ev=opts&&opts.ev||null;
@@ -215,7 +215,7 @@ MVZ.mod('party',function(G){
     const ctx=PS&&PS.ctx;if(!ctx||!PS.host||PS.ph==='res')return;
     let sc=callM(ctx.def,'end',ctx);if(!Array.isArray(sc))sc=ctx.s.sc||[];
     sc=ctx.pl.map((p,i)=>+sc[i]||0);
-    const rk=ranks(sc),pts=rk.map(r=>CFG.pts[r]||0);
+    const rk=callM(ctx.def,'ranks',ctx,sc)||ranks(sc),pts=rk.map(r=>CFG.pts[r]||0);   /* def.ranks: eigene Plätze (Kart: nach Team) */
     const txt=ctx.pl.map((p,i)=>fmtScore(ctx.def,sc[i],i,ctx));
     if(PS.ev){pts.forEach((v,i)=>PS.ev.tot[i]+=v);}
     PS.res={sc,rk,pts,txt,ev:PS.ev?{n:PS.ev.n,i:PS.ev.i,tot:PS.ev.tot.slice(),list:PS.ev.list}:null};
@@ -240,7 +240,7 @@ MVZ.mod('party',function(G){
       if(r===0){d.wins[id]=(d.wins[id]||0)+1;d.won++;}
       const old=d.hi[id];if(old==null||res.sc[me]>old)d.hi[id]=res.sc[me];
       const day=today();if(d.day!==day){d.day=day;d.dayN=0;}
-      if(d.dayN<CFG.perDay){d.dayN++;const c=Math.max(1,Math.round(base()*(CFG.coins[r]||1)));G.addCoins(c);
+      if(d.dayN<CFG.perDay){d.dayN++;const c=Math.max(1,Math.round(base()*(CFG.coins[r]||1)*(callM(ctx.def,'pay',ctx)||1)));G.addCoins(c);   /* def.pay: Faktor für lange Spiele */
         let xp=0;try{xp=Math.max(1,Math.round(G.xpNeed()*(CFG.xp[r]||.01)));G.gainXp(xp);}catch(e){}
         rew='+'+G.fmt(c)+' Münzen'+(xp?' · +'+G.fmt(xp)+' XP':'');try{G.SND.coin();}catch(e){}}
       else rew='Heute gibt es keine Münzen mehr, nur Rekorde und Punkte.';
@@ -673,8 +673,8 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
         '<div class="pls">'+ctx.pl.map((p,i)=>chip(ctx,i,i===ctx.me?'Du':p.bot?'Bot':null,true)).join('')+'</div>'+
         (PS.host?'<div class="btns"><button type="button" data-pt="go" style="background:#58b368;color:#0d240f">Los! ('+Math.ceil(PS.pt)+')</button></div>'+(!d.ui&&!G.touch?'<p style="font-size:12px;opacity:.7">Oder E drücken.</p>':''):'<p>Gleich geht es los ('+Math.ceil(PS.pt)+')</p>');}
     else if(ctx&&ph==='res'&&PS.res){const r=PS.res,ord=ctx.pl.map((p,i)=>i).sort((a,b)=>r.rk[a]-r.rk[b]);
-      const mr=ctx.me>=0?r.rk[ctx.me]:-1;
-      card=(mr>=0?'<div class="md p'+Math.min(3,mr)+'">'+(mr+1)+'.</div>':'')+'<h2>'+(mr>=0?(mr===0?'Gewonnen!':'Platz '+(mr+1)+' von '+ctx.pl.length):'Ergebnis')+'</h2><table>'+ord.map(i=>'<tr class="'+(r.rk[i]===0?'first':'')+(i===ctx.me?' me':'')+'"><td class="n">'+(r.rk[i]+1)+'.</td><td>'+chip(ctx,i,null,true)+'</td><td>'+G.esc(r.txt[i])+'</td>'+(r.ev?'<td class="n">+'+r.pts[i]+'</td>':'')+'</tr>').join('')+'</table>';
+      const mr=ctx.me>=0?r.rk[ctx.me]:-1;const own=callM(ctx.def,'resHtml',ctx,r);   /* def.resHtml: eigenes Ergebnis statt Tabelle */
+      card=own||(mr>=0?'<div class="md p'+Math.min(3,mr)+'">'+(mr+1)+'.</div>':'')+'<h2>'+(mr>=0?(mr===0?'Gewonnen!':'Platz '+(mr+1)+' von '+ctx.pl.length):'Ergebnis')+'</h2><table>'+ord.map(i=>'<tr class="'+(r.rk[i]===0?'first':'')+(i===ctx.me?' me':'')+'"><td class="n">'+(r.rk[i]+1)+'.</td><td>'+chip(ctx,i,null,true)+'</td><td>'+G.esc(r.txt[i])+'</td>'+(r.ev?'<td class="n">+'+r.pts[i]+'</td>':'')+'</tr>').join('')+'</table>';
       if(r.ev){const ordT=ctx.pl.map((p,i)=>i).sort((a,b)=>r.ev.tot[b]-r.ev.tot[a]);card+='<p>Punktetafel nach '+(r.ev.i+1)+' von '+r.ev.n+' Spielen</p><div class="pls">'+ordT.map(i=>chip(ctx,i,r.ev.tot[i]+' P')).join('')+'</div>';}
       if(PS.rew)card+='<p class="rew">'+G.esc(PS.rew)+'</p>';
       if(ctx.resExtra)card+=ctx.resExtra;
