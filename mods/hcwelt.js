@@ -667,7 +667,7 @@ body.touch #hcwBox .sh div{padding:3px 6px;gap:6px}body.touch #hcwBox .sh div sm
     const it=d.it;if(!it||(it.k!=='hcm'&&it.k!=='hcpf'))return false;
     const y=(d.gy||0)+(d.fall||0);
     if(it.k==='hcm'){const n=Math.min(6,1+Math.floor((it.n||1)/20)),t=G.time*2;
-      for(let i=0;i<n;i++){const a=t+i*1.1,x=d.x+Math.cos(a)*.12*(i>0),z=d.z+Math.sin(a)*.12*(i>0);dyn.box(null,x-.14,y+.05+i*.07,z-.14,x+.14,y+.11+i*.07,z+.14,i%2?[.85,.62,.1]:[1,.82,.2]);}}
+      for(let i=0;i<n;i++){const a=t+i*1.1,x=d.x+Math.cos(a)*.12*(i>0),z=d.z+Math.sin(a)*.12*(i>0);dyn.box(null,x-.14,y+.05+i*.07,z-.14,x+.14,y+.11+i*.07,z+.14,i%2?[.61,.45,.07]:[.72,.59,.14]);}}
     else{const m=M.mul(M.tr(d.x,y+.06,d.z),M.ry(d.x*7));dyn.box(m,-.02,-.02,-.35,.02,.02,.35,[.85,.78,.62]);dyn.box(m,-.04,-.04,-.42,.04,.04,-.32,[.3,.3,.3]);}
     return true;
   });
