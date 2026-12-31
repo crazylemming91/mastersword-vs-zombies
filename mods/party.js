@@ -114,12 +114,12 @@ MVZ.mod('party',function(G){
   const R2=(k,v)=>typeof v==='number'&&!Number.isInteger(v)?Math.round(v*100)/100:v;
 
   /* Teilnehmer: echte Spieler zuerst, dann Bots bis CFG.n */
-  function roster(max){
+  function roster(max,num){   /* num (31.12.): feste Teilnehmerzahl eines Spiels (def.n, z. B. Panzerschlacht 6), sonst CFG.n */
     const out=[{id:myId(),name:myName(),bot:false}];
     if(role()==='host')for(const p of realPeers())out.push({id:p.id,name:String(p.name||'Spieler').slice(0,16),bot:false});
     else if(!role()){const t=mp()&&mp().testPlayers;for(let i=1;i<Math.min(4,t||1);i++)out.push({id:100+i,name:'Spieler '+(i+1),bot:true,sim:true});}
-    const n=Math.min(max||CFG.n,CFG.n),bn=BOTN.slice().sort(()=>Math.random()-.5);let b=0;
-    while(out.length<n)out.push({id:200+b,name:'Zombie '+bn[b++],bot:true});
+    const n=num||Math.min(max||CFG.n,CFG.n),bn=BOTN.slice().sort(()=>Math.random()-.5);let b=0;
+    while(out.length<n){out.push({id:200+b,name:'Zombie '+bn[b%bn.length]+(b<bn.length?'':' '+(1+Math.floor(b/bn.length))),bot:true});b++;}
     const lv=SH.diff?SH.diff.level():data().skill,sk=CFG.skill[lv]!=null?CFG.skill[lv]:.15;
     return out.slice(0,n).map((p,i)=>Object.assign(p,{col:i,sk:clamp(sk+G.rnd(-.1,.1),.1,1)}));
   }
@@ -161,14 +161,14 @@ MVZ.mod('party',function(G){
     const def=game(gid);if(!def)return false;
     const lk=locked(def);if(lk){G.toast(lk);return false;}   /* def.lock(): Text, wenn das Spiel noch gesperrt ist (z. B. Flucht ab Level 2) */
     const hn=1+(role()==='host'?realPeers().length:0);if(hn>def.max){G.toast('Dieses Spiel geht nur mit höchstens '+def.max+' Spielern.');return false;}
-    const pl=opts&&opts.pl||roster(Math.max(def.max,CFG.n));
+    const pl=opts&&opts.pl||roster(Math.max(def.max,CFG.n),def.n);
     gseq++;evN=0;lastSent='';
     const ctx=mkCtx(def,pl,true);
     const ev=opts&&opts.ev||null;
     if(!PS)PS={host:true,pl,me:ctx.me,ev};
     PS.ev=ev;PS.pl=pl;PS.me=ctx.me;PS.ctx=ctx;PS.host=true;PS.res=null;PS.gseq=gseq;PS.more=false;
     callM(def,'start',ctx);
-    setPhase('intro',CFG.intro);
+    setPhase('intro',def.intro||CFG.intro);
     send({t:'g',g:gseq,id:gid,pl:pl.map(p=>[p.id,p.name,p.bot?1:0]),st:ctx.st,T:ctx.T,ev:ev?{n:ev.n,i:ev.i,tot:ev.tot,list:ev.list}:null});
     enter(ctx);
     return true;
@@ -380,7 +380,7 @@ MVZ.mod('party',function(G){
       if(PS&&PS.ctx)leaveGame(PS.ctx);
       const pl=(d.pl||[]).map((q,i)=>({id:q[0],name:String(q[1]||''),bot:!!q[2],col:i,sk:.6}));
       gseq=d.g;const ctx=mkCtx(def,pl,false);ctx.st=d.st||{};ctx.T=+d.T||def.time;
-      PS={host:false,pl,me:ctx.me,ev:d.ev||null,ctx,ph:'intro',pt:CFG.intro,gseq:d.g};lastEv=0;
+      PS={host:false,pl,me:ctx.me,ev:d.ev||null,ctx,ph:'intro',pt:def.intro||CFG.intro,gseq:d.g};lastEv=0;
       callM(def,'view',ctx);enter(ctx);G.toast('Party-Spiel: '+def.name+'!');return;}
     if(!PS||d.g!==PS.gseq){return;}
     const ctx=PS.ctx;
@@ -563,7 +563,7 @@ MVZ.mod('party',function(G){
       const tw=String(p.name).length*6.8;if(seen.some(o=>Math.abs(o[0]-s.x)<(o[2]+tw)/2&&Math.abs(o[1]-s.y)<16))return;seen.push([s.x,s.y,tw]);   /* Feinschliff: Namen, die sich überdecken, weglassen */
       let e=tags[n];if(!e){e=document.createElement('div');e.className='ptTag';tagBox.appendChild(e);tags.push(e);}
       n++;e.hidden=false;e.style.transform='translate('+Math.round(s.x)+'px,'+Math.round(s.y)+'px) translate(-50%,-100%)';
-      const t='<b style="color:'+PCOL[i%4]+'">'+G.esc(p.name)+'</b>';if(e._t!==t){e._t=t;e.innerHTML=t;}});
+      const t='<b style="color:'+colOf(ctx,i)+'">'+G.esc(p.name)+'</b>';if(e._t!==t){e._t=t;e.innerHTML=t;}});
     for(let k=n;k<tags.length;k++)tags[k].hidden=true;
   }
   HOOK.render.push((dyn,dynT)=>{
@@ -645,7 +645,9 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
   function hideOverlay(){document.body.classList.remove('pt-on','pt-res');if(contEl.hidden)ov.hidden=true;barEl.hidden=cntEl.hidden=cardEl.hidden=hintEl.hidden=podEl.hidden=true;gameEl.innerHTML='';sigBar='';sigCard='';}
   /* Feinschliff: in der Leiste heißt der eigene Spieler „Du“ (gelb), am Handy ohne „Zombie “ vor dem Bot-Namen */
   const shortN=n=>G.touch?String(n).replace(/^Zombie /,''):String(n);
-  const chip=(ctx,i,txt,full)=>'<span class="chip'+(i===ctx.me?' me':'')+'" style="--c:'+PCOL[i%4]+'"><i></i>'+G.esc(full?ctx.pl[i].name:i===ctx.me?'Du':shortN(ctx.pl[i].name))+(txt!=null?' <b>'+G.esc(txt)+'</b>':'')+'</span>';
+  /* def.color(i,ctx) (31.12.): eigene Farbe je Teilnehmer als '#rrggbb', sonst die vier Party-Farben */
+  const colOf=(ctx,i)=>(ctx.def.color&&callM(ctx.def,'color',i,ctx))||PCOL[i%4];
+  const chip=(ctx,i,txt,full)=>'<span class="chip'+(i===ctx.me?' me':'')+'" style="--c:'+colOf(ctx,i)+'"><i></i>'+G.esc(full?ctx.pl[i].name:i===ctx.me?'Du':shortN(ctx.pl[i].name))+(txt!=null?' <b>'+G.esc(txt)+'</b>':'')+'</span>';
   let sigCard='',sigBar='',barT=0;
   function drawBarLazy(){barT-=1;if(barT<=0){barT=4;drawOverlay();}}
   function drawOverlay(){
