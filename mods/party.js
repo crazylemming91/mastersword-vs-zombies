@@ -114,12 +114,12 @@ MVZ.mod('party',function(G){
   const R2=(k,v)=>typeof v==='number'&&!Number.isInteger(v)?Math.round(v*100)/100:v;
 
   /* Teilnehmer: echte Spieler zuerst, dann Bots bis CFG.n */
-  function roster(max){
+  function roster(max,num){   /* num (31.12.): feste Teilnehmerzahl eines Spiels (def.n, z. B. Panzerschlacht 6), sonst CFG.n */
     const out=[{id:myId(),name:myName(),bot:false}];
     if(role()==='host')for(const p of realPeers())out.push({id:p.id,name:String(p.name||'Spieler').slice(0,16),bot:false});
     else if(!role()){const t=mp()&&mp().testPlayers;for(let i=1;i<Math.min(4,t||1);i++)out.push({id:100+i,name:'Spieler '+(i+1),bot:true,sim:true});}
-    const n=Math.min(max||CFG.n,CFG.n),bn=BOTN.slice().sort(()=>Math.random()-.5);let b=0;
-    while(out.length<n)out.push({id:200+b,name:'Zombie '+bn[b++],bot:true});
+    const n=num||Math.min(max||CFG.n,CFG.n),bn=BOTN.slice().sort(()=>Math.random()-.5);let b=0;
+    while(out.length<n){out.push({id:200+b,name:'Zombie '+bn[b%bn.length]+(b<bn.length?'':' '+(1+Math.floor(b/bn.length))),bot:true});b++;}
     const lv=SH.diff?SH.diff.level():data().skill,sk=CFG.skill[lv]!=null?CFG.skill[lv]:.15;
     return out.slice(0,n).map((p,i)=>Object.assign(p,{col:i,sk:clamp(sk+G.rnd(-.1,.1),.1,1)}));
   }
@@ -161,14 +161,14 @@ MVZ.mod('party',function(G){
     const def=game(gid);if(!def)return false;
     const lk=locked(def);if(lk){G.toast(lk);return false;}   /* def.lock(): Text, wenn das Spiel noch gesperrt ist (z. B. Flucht ab Level 2) */
     const hn=1+(role()==='host'?realPeers().length:0);if(hn>def.max){G.toast('Dieses Spiel geht nur mit höchstens '+def.max+' Spielern.');return false;}
-    const pl=opts&&opts.pl||roster(Math.max(def.max,CFG.n));
+    const pl=opts&&opts.pl||(def.mkPl&&callM(def,'mkPl',roster(CFG.n)))||roster(Math.max(def.max,CFG.n),def.n);   /* def.mkPl(Liste): eigene Teilnehmer-Liste (Kart: nur echte Spieler); def.n: feste Anzahl (Panzer) */
     gseq++;evN=0;lastSent='';
     const ctx=mkCtx(def,pl,true);
     const ev=opts&&opts.ev||null;
     if(!PS)PS={host:true,pl,me:ctx.me,ev};
     PS.ev=ev;PS.pl=pl;PS.me=ctx.me;PS.ctx=ctx;PS.host=true;PS.res=null;PS.gseq=gseq;PS.more=false;
     callM(def,'start',ctx);
-    setPhase('intro',CFG.intro);
+    setPhase('intro',def.intro||CFG.intro);
     send({t:'g',g:gseq,id:gid,pl:pl.map(p=>[p.id,p.name,p.bot?1:0]),st:ctx.st,T:ctx.T,ev:ev?{n:ev.n,i:ev.i,tot:ev.tot,list:ev.list}:null});
     enter(ctx);
     return true;
@@ -215,7 +215,7 @@ MVZ.mod('party',function(G){
     const ctx=PS&&PS.ctx;if(!ctx||!PS.host||PS.ph==='res')return;
     let sc=callM(ctx.def,'end',ctx);if(!Array.isArray(sc))sc=ctx.s.sc||[];
     sc=ctx.pl.map((p,i)=>+sc[i]||0);
-    const rk=ranks(sc),pts=rk.map(r=>CFG.pts[r]||0);
+    const rk=callM(ctx.def,'ranks',ctx,sc)||ranks(sc),pts=rk.map(r=>CFG.pts[r]||0);   /* def.ranks: eigene Plätze (Kart: nach Team) */
     const txt=ctx.pl.map((p,i)=>fmtScore(ctx.def,sc[i],i,ctx));
     if(PS.ev){pts.forEach((v,i)=>PS.ev.tot[i]+=v);}
     PS.res={sc,rk,pts,txt,ev:PS.ev?{n:PS.ev.n,i:PS.ev.i,tot:PS.ev.tot.slice(),list:PS.ev.list}:null};
@@ -240,7 +240,7 @@ MVZ.mod('party',function(G){
       if(r===0){d.wins[id]=(d.wins[id]||0)+1;d.won++;}
       const old=d.hi[id];if(old==null||res.sc[me]>old)d.hi[id]=res.sc[me];
       const day=today();if(d.day!==day){d.day=day;d.dayN=0;}
-      if(d.dayN<CFG.perDay){d.dayN++;const c=Math.max(1,Math.round(base()*(CFG.coins[r]||1)));G.addCoins(c);
+      if(d.dayN<CFG.perDay){d.dayN++;const c=Math.max(1,Math.round(base()*(CFG.coins[r]||1)*(callM(ctx.def,'pay',ctx)||1)));G.addCoins(c);   /* def.pay: Faktor für lange Spiele */
         let xp=0;try{xp=Math.max(1,Math.round(G.xpNeed()*(CFG.xp[r]||.01)));G.gainXp(xp);}catch(e){}
         rew='+'+G.fmt(c)+' Münzen'+(xp?' · +'+G.fmt(xp)+' XP':'');try{G.SND.coin();}catch(e){}}
       else rew='Heute gibt es keine Münzen mehr, nur Rekorde und Punkte.';
@@ -380,7 +380,7 @@ MVZ.mod('party',function(G){
       if(PS&&PS.ctx)leaveGame(PS.ctx);
       const pl=(d.pl||[]).map((q,i)=>({id:q[0],name:String(q[1]||''),bot:!!q[2],col:i,sk:.6}));
       gseq=d.g;const ctx=mkCtx(def,pl,false);ctx.st=d.st||{};ctx.T=+d.T||def.time;
-      PS={host:false,pl,me:ctx.me,ev:d.ev||null,ctx,ph:'intro',pt:CFG.intro,gseq:d.g};lastEv=0;
+      PS={host:false,pl,me:ctx.me,ev:d.ev||null,ctx,ph:'intro',pt:def.intro||CFG.intro,gseq:d.g};lastEv=0;
       callM(def,'view',ctx);enter(ctx);G.toast('Party-Spiel: '+def.name+'!');return;}
     if(!PS||d.g!==PS.gseq){return;}
     const ctx=PS.ctx;
@@ -563,7 +563,7 @@ MVZ.mod('party',function(G){
       const tw=String(p.name).length*6.8;if(seen.some(o=>Math.abs(o[0]-s.x)<(o[2]+tw)/2&&Math.abs(o[1]-s.y)<16))return;seen.push([s.x,s.y,tw]);   /* Feinschliff: Namen, die sich überdecken, weglassen */
       let e=tags[n];if(!e){e=document.createElement('div');e.className='ptTag';tagBox.appendChild(e);tags.push(e);}
       n++;e.hidden=false;e.style.transform='translate('+Math.round(s.x)+'px,'+Math.round(s.y)+'px) translate(-50%,-100%)';
-      const t='<b style="color:'+PCOL[i%4]+'">'+G.esc(p.name)+'</b>';if(e._t!==t){e._t=t;e.innerHTML=t;}});
+      const t='<b style="color:'+colOf(ctx,i)+'">'+G.esc(p.name)+'</b>';if(e._t!==t){e._t=t;e.innerHTML=t;}});
     for(let k=n;k<tags.length;k++)tags[k].hidden=true;
   }
   HOOK.render.push((dyn,dynT)=>{
@@ -645,7 +645,9 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
   function hideOverlay(){document.body.classList.remove('pt-on','pt-res');if(contEl.hidden)ov.hidden=true;barEl.hidden=cntEl.hidden=cardEl.hidden=hintEl.hidden=podEl.hidden=true;gameEl.innerHTML='';sigBar='';sigCard='';}
   /* Feinschliff: in der Leiste heißt der eigene Spieler „Du“ (gelb), am Handy ohne „Zombie “ vor dem Bot-Namen */
   const shortN=n=>G.touch?String(n).replace(/^Zombie /,''):String(n);
-  const chip=(ctx,i,txt,full)=>'<span class="chip'+(i===ctx.me?' me':'')+'" style="--c:'+PCOL[i%4]+'"><i></i>'+G.esc(full?ctx.pl[i].name:i===ctx.me?'Du':shortN(ctx.pl[i].name))+(txt!=null?' <b>'+G.esc(txt)+'</b>':'')+'</span>';
+  /* def.color(i,ctx) (31.12.): eigene Farbe je Teilnehmer als '#rrggbb', sonst die vier Party-Farben */
+  const colOf=(ctx,i)=>(ctx.def.color&&callM(ctx.def,'color',i,ctx))||PCOL[i%4];
+  const chip=(ctx,i,txt,full)=>'<span class="chip'+(i===ctx.me?' me':'')+'" style="--c:'+colOf(ctx,i)+'"><i></i>'+G.esc(full?ctx.pl[i].name:i===ctx.me?'Du':shortN(ctx.pl[i].name))+(txt!=null?' <b>'+G.esc(txt)+'</b>':'')+'</span>';
   let sigCard='',sigBar='',barT=0;
   function drawBarLazy(){barT-=1;if(barT<=0){barT=4;drawOverlay();}}
   function drawOverlay(){
@@ -673,8 +675,8 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
         '<div class="pls">'+ctx.pl.map((p,i)=>chip(ctx,i,i===ctx.me?'Du':p.bot?'Bot':null,true)).join('')+'</div>'+
         (PS.host?'<div class="btns"><button type="button" data-pt="go" style="background:#58b368;color:#0d240f">Los! ('+Math.ceil(PS.pt)+')</button></div>'+(!d.ui&&!G.touch?'<p style="font-size:12px;opacity:.7">Oder E drücken.</p>':''):'<p>Gleich geht es los ('+Math.ceil(PS.pt)+')</p>');}
     else if(ctx&&ph==='res'&&PS.res){const r=PS.res,ord=ctx.pl.map((p,i)=>i).sort((a,b)=>r.rk[a]-r.rk[b]);
-      const mr=ctx.me>=0?r.rk[ctx.me]:-1;
-      card=(mr>=0?'<div class="md p'+Math.min(3,mr)+'">'+(mr+1)+'.</div>':'')+'<h2>'+(mr>=0?(mr===0?'Gewonnen!':'Platz '+(mr+1)+' von '+ctx.pl.length):'Ergebnis')+'</h2><table>'+ord.map(i=>'<tr class="'+(r.rk[i]===0?'first':'')+(i===ctx.me?' me':'')+'"><td class="n">'+(r.rk[i]+1)+'.</td><td>'+chip(ctx,i,null,true)+'</td><td>'+G.esc(r.txt[i])+'</td>'+(r.ev?'<td class="n">+'+r.pts[i]+'</td>':'')+'</tr>').join('')+'</table>';
+      const mr=ctx.me>=0?r.rk[ctx.me]:-1;const own=callM(ctx.def,'resHtml',ctx,r);   /* def.resHtml: eigenes Ergebnis statt Tabelle */
+      card=own||(mr>=0?'<div class="md p'+Math.min(3,mr)+'">'+(mr+1)+'.</div>':'')+'<h2>'+(mr>=0?(mr===0?'Gewonnen!':'Platz '+(mr+1)+' von '+ctx.pl.length):'Ergebnis')+'</h2><table>'+ord.map(i=>'<tr class="'+(r.rk[i]===0?'first':'')+(i===ctx.me?' me':'')+'"><td class="n">'+(r.rk[i]+1)+'.</td><td>'+chip(ctx,i,null,true)+'</td><td>'+G.esc(r.txt[i])+'</td>'+(r.ev?'<td class="n">+'+r.pts[i]+'</td>':'')+'</tr>').join('')+'</table>';
       if(r.ev){const ordT=ctx.pl.map((p,i)=>i).sort((a,b)=>r.ev.tot[b]-r.ev.tot[a]);card+='<p>Punktetafel nach '+(r.ev.i+1)+' von '+r.ev.n+' Spielen</p><div class="pls">'+ordT.map(i=>chip(ctx,i,r.ev.tot[i]+' P')).join('')+'</div>';}
       if(PS.rew)card+='<p class="rew">'+G.esc(PS.rew)+'</p>';
       if(ctx.resExtra)card+=ctx.resExtra;
