@@ -101,6 +101,13 @@ MVZ.mod('party',function(G){
   const game=id=>GAMES.find(g=>g.id===id)||null;
   const locked=def=>{if(!def||typeof def.lock!=='function')return'';try{return String(def.lock()||'');}catch(e){return'';}};
 
+  /* ================= Einstellungen eines Spiels (2.1., Zettel von teejay) =================
+     def.opts: [{k:'t', n:'Rundendauer', v:[[180,'3:00'],…], d:180, show(o)}]. Der Gastgeber wählt sie nach dem Antippen des Spiels und
+     drückt „OK!“. Im Spiel stehen sie in ctx.st.o (auch bei Gästen). Die letzte Wahl bleibt gespeichert. */
+  function optOf(def){if(!def||!def.opts)return null;const d=data(),sv=d.opt&&d.opt[def.id]||{},o={};for(const q of def.opts)o[q.k]=q.v.some(e=>e[0]===sv[q.k])?sv[q.k]:q.d;return o;}
+  function setOpt(def,k,v){const d=data(),q=def&&def.opts&&def.opts.find(e=>e.k===k);if(!q||!q.v.some(e=>e[0]===v))return;if(!d.opt||typeof d.opt!=='object')d.opt={};(d.opt[def.id]=d.opt[def.id]||{})[k]=v;G.save();}
+  const clock=t=>Math.floor(t/60)+':'+two(Math.floor(t%60));
+
   /* ================= Mehrspieler ================= */
   const CH='pty';
   const mp=()=>SH.mp||null;
@@ -159,11 +166,12 @@ MVZ.mod('party',function(G){
   function start(gid,opts){
     const w=PS&&opts&&opts.keep?'':why();if(w){G.toast(w);return false;}
     const def=game(gid);if(!def)return false;
+    const o=def.opts?Object.assign(optOf(def),opts&&opts.opt||{}):null;
     const lk=locked(def);if(lk){G.toast(lk);return false;}   /* def.lock(): Text, wenn das Spiel noch gesperrt ist (z. B. Flucht ab Level 2) */
     const hn=1+(role()==='host'?realPeers().length:0);if(hn>def.max){G.toast('Dieses Spiel geht nur mit höchstens '+def.max+' Spielern.');return false;}
-    const pl=opts&&opts.pl||(def.mkPl&&callM(def,'mkPl',roster(CFG.n)))||roster(Math.max(def.max,CFG.n),def.n);   /* def.mkPl(Liste): eigene Teilnehmer-Liste (Kart: nur echte Spieler); def.n: feste Anzahl (Panzer) */
+    const pl=opts&&opts.pl||(def.mkPl&&callM(def,'mkPl',roster(CFG.n)))||roster(Math.max(def.max,CFG.n),typeof def.n==='function'?Math.max(hn,callM(def,'n',o)||0):def.n);   /* def.mkPl(Liste): eigene Teilnehmer-Liste (Kart: nur echte Spieler); def.n: feste Anzahl (Panzer) */
     gseq++;evN=0;lastSent='';
-    const ctx=mkCtx(def,pl,true);
+    const ctx=mkCtx(def,pl,true);if(o)ctx.st.o=o;
     const ev=opts&&opts.ev||null;
     if(!PS)PS={host:true,pl,me:ctx.me,ev};
     PS.ev=ev;PS.pl=pl;PS.me=ctx.me;PS.ctx=ctx;PS.host=true;PS.res=null;PS.gseq=gseq;PS.more=false;
@@ -259,7 +267,8 @@ MVZ.mod('party',function(G){
       if(ev.i+1<ev.n){leaveGame(PS.ctx);ev.i++;start(ev.list[ev.i],{keep:true,ev,pl:PS.pl});return;}
       leaveGame(PS.ctx);podium();return;
     }
-    if(choice==='again'){const id=PS.ctx.id,pl=PS.pl;leaveGame(PS.ctx);start(id,{keep:true,pl});return;}
+    if(choice==='again'){const id=PS.ctx.id,pl=PS.pl,opt=PS.ctx.st.o;leaveGame(PS.ctx);start(id,{keep:true,pl,opt});return;}
+    if(choice==='opt'){const def=PS.ctx.def;endSession(false);setTimeout(()=>{if(openWin())drawOpt(def);},50);return;}
     endSession(choice==='more');
   }
   function podium(){
@@ -594,6 +603,11 @@ MVZ.mod('party',function(G){
 #ptWin .gm b{font-size:15px}#ptWin .gm small{font:500 12.5px var(--f-body,system-ui);opacity:.85;line-height:1.25}#ptWin .gm i{font:600 11.5px var(--f-body,system-ui);color:#ffd24a;font-style:normal}
 #ptWin .gm:disabled{opacity:.4}
 #ptWin .sk button{min-height:36px;padding:2px 10px;font-size:13px}#ptWin .sk button.on{background:#58b368;color:#0d240f}
+#ptWin .or{display:flex;align-items:flex-start;gap:10px;padding:6px 0;border-top:1px solid rgba(255,255,255,.12)}#ptWin .or>b{flex:0 0 112px;padding-top:9px;font-size:14.5px}
+#ptWin .or>div{display:flex;flex-wrap:wrap;gap:6px}#ptWin .or button{min-height:40px;padding:3px 11px;font-size:14px;line-height:1.15;border-bottom-width:3px}#ptWin .or button.on{background:#58b368;color:#0d240f}
+#ptWin .or button small{display:block;font:600 10px var(--f-body,system-ui);opacity:.75}#ptWin .of{position:sticky;bottom:-12px;display:flex;gap:10px;justify-content:flex-end;background:#241b35;padding:10px 0 12px;margin-bottom:-12px;border-top:2px solid #0b0f0c}
+#ptWin .of .ok{background:#58b368;color:#0d240f;font-size:20px;min-width:130px}
+body.touch #ptWin .or>b{flex-basis:88px;font-size:13px}
 #ptOv{pointer-events:none}
 #ptOv .card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,94vw);background:rgba(36,27,53,.96);border:3px solid #0b0f0c;border-radius:16px;padding:14px 16px;pointer-events:auto;text-align:center}
 #ptOv .card h2{margin:0 0 4px;font:400 26px var(--f-display,system-ui);color:#ffd24a}
@@ -661,7 +675,7 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
       const t=Math.max(0,Math.ceil(ctx.T-ctx.t)),sc=ctx.s.sc||[];
       const sig=ctx.id+'|'+t+'|'+sc.join(',')+'|'+ph+'|'+(PS.ev?PS.ev.i:'');
       if(sig!==sigBar){sigBar=sig;barEl.hidden=false;
-        barEl.innerHTML='<span class="nm">'+G.esc(ctx.def.name)+(PS.ev?' · '+(PS.ev.i+1)+'/'+PS.ev.n:'')+'</span><span class="tm">'+(ph==='play'?t+' s':'')+'</span>'+
+        barEl.innerHTML='<span class="nm">'+G.esc(ctx.def.name)+(PS.ev?' · '+(PS.ev.i+1)+'/'+PS.ev.n:'')+'</span><span class="tm">'+(ph==='play'?(ctx.def.opts?clock(t):t+' s'):'')+'</span>'+
           ctx.pl.map((p,i)=>chip(ctx,i,ph==='play'?fmtShort(ctx,sc[i],i):null)).join('')+(PS.host?'<button type="button" data-pt="quit">'+(G.touch?'Stopp':'Abbrechen')+'</button>':'');barPos();}
     }else barEl.hidden=true;
     /* Hinweis für 3D-Spiele */
@@ -670,9 +684,9 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
     let card='';
     if(ctx&&ph==='intro'){const d=ctx.def;
       const goal=goalOf(d);
-      card='<h2>'+G.esc(d.name)+'</h2>'+(PS.ev?'<p class="evn">Party-Abend · Spiel '+(PS.ev.i+1)+' von '+PS.ev.n+'</p>':'')+'<p class="goal">'+G.esc(goal)+'</p><p class="ctl">'+G.esc(G.touch?(d.touch||d.pc||''):(d.pc||d.touch||''))+'</p>'+
+      card='<h2>'+G.esc(d.name)+'</h2>'+(PS.ev?'<p class="evn">Party-Abend · Spiel '+(PS.ev.i+1)+' von '+PS.ev.n+'</p>':'')+'<p class="goal">'+G.esc(goal)+'</p>'+(d.optTxt?'<p class="evn">'+G.esc(callM(d,'optTxt',ctx)||'')+'</p>':'')+'<p class="ctl">'+G.esc(G.touch?(d.touch||d.pc||''):(d.pc||d.touch||''))+'</p>'+
         (d.desc&&d.desc!==goal?(G.touch&&!PS.more?'<button type="button" class="mr" data-pt="mehr">Wie geht das genau?</button>':'<p class="ds">'+G.esc(d.desc)+'</p>'):'')+
-        '<div class="pls">'+ctx.pl.map((p,i)=>chip(ctx,i,i===ctx.me?'Du':p.bot?'Bot':null,true)).join('')+'</div>'+
+        (ctx.pl.length>9?'':'<div class="pls">'+ctx.pl.map((p,i)=>chip(ctx,i,i===ctx.me?'Du':p.bot?'Bot':null,true)).join('')+'</div>')+
         (PS.host?'<div class="btns"><button type="button" data-pt="go" style="background:#58b368;color:#0d240f">Los! ('+Math.ceil(PS.pt)+')</button></div>'+(!d.ui&&!G.touch?'<p style="font-size:12px;opacity:.7">Oder E drücken.</p>':''):'<p>Gleich geht es los ('+Math.ceil(PS.pt)+')</p>');}
     else if(ctx&&ph==='res'&&PS.res){const r=PS.res,ord=ctx.pl.map((p,i)=>i).sort((a,b)=>r.rk[a]-r.rk[b]);
       const mr=ctx.me>=0?r.rk[ctx.me]:-1;const own=callM(ctx.def,'resHtml',ctx,r);   /* def.resHtml: eigenes Ergebnis statt Tabelle */
@@ -681,7 +695,7 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
       if(PS.rew)card+='<p class="rew">'+G.esc(PS.rew)+'</p>';
       if(ctx.resExtra)card+=ctx.resExtra;
       if(PS.host)card+=r.ev?'<div class="btns"><button type="button" data-pt="next" style="background:#58b368;color:#0d240f">'+(r.ev.i+1<r.ev.n?'Nächstes Spiel':'Zum Treppchen')+' ('+Math.max(0,Math.ceil(PS.pt))+')</button><button type="button" data-pt="quit">Abend beenden</button></div>'
-        :'<div class="btns"><button type="button" data-pt="again" style="background:#58b368;color:#0d240f">Nochmal</button><button type="button" data-pt="more">Anderes Spiel</button><button type="button" data-pt="done">Fertig</button></div>';
+        :'<div class="btns"><button type="button" data-pt="again" style="background:#58b368;color:#0d240f">Nochmal</button>'+(ctx.def.opts?'<button type="button" data-pt="opt">Einstellungen</button>':'')+'<button type="button" data-pt="more">Anderes Spiel</button><button type="button" data-pt="done">Fertig</button></div>';
       else card+='<p style="opacity:.75">Der Gastgeber entscheidet, wie es weitergeht.</p>';}
     if(card!==sigCard){sigCard=card;cardEl.innerHTML=card;cardEl.hidden=!card;}
     /* Treppchen */
@@ -703,6 +717,7 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
     else if(a==='quit'){if(b._sure){abort('Party-Spiel abgebrochen.');}else{b._sure=true;b.textContent='Wirklich?';setTimeout(()=>{b._sure=false;},2500);}}
     else if(a==='next'&&PS&&PS.host)afterResult('next');
     else if(a==='again'&&PS&&PS.host)afterResult('again');
+    else if(a==='opt'&&PS&&PS.host)afterResult('opt');
     else if(a==='more'&&PS&&PS.host)afterResult('more');
     else if(a==='done'&&PS&&PS.host)afterResult('done');
   });
@@ -733,6 +748,15 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
     for(const g of GAMES)h+='<button type="button" class="gm" style="--c:'+g.col+'" data-w="g:'+g.id+'"'+(hn>g.max||locked(g)?' disabled':'')+'><b>'+g.nr+'. '+G.esc(g.name)+'</b><small>'+G.esc(g.short||g.desc||'')+'</small><i>'+G.esc(locked(g)||rec(g))+'</i></button>';
     h+='</div></div>';win.innerHTML=h;
   }
+  /* Einstellungs-Fenster: eine Zeile je Einstellung, unten „OK!“ */
+  let optDef=null;
+  function drawOpt(def){
+    optDef=def;const o=optOf(def),old=win.querySelector('.pw'),top=old&&old.classList.contains('op')?old.scrollTop:0;
+    let h='<div class="pw op"><div class="hd"><h2>'+G.esc(def.name)+': Einstellungen</h2><span class="sp"></span><button type="button" class="x" data-w="back">Zurück</button></div>';
+    def.opts.forEach((q,i)=>{if(q.show&&!q.show(o))return;
+      h+='<div class="or"><b>'+G.esc(q.n)+'</b><div>'+q.v.map((e,j)=>'<button type="button" data-w="o:'+i+':'+j+'" class="'+(e[0]===o[q.k]?'on':'')+'" aria-pressed="'+(e[0]===o[q.k])+'">'+(q.html?q.html(e[1]):G.esc(e[1]))+(e[0]===q.d?'<small>Standard</small>':'')+'</button>').join('')+'</div></div>';});
+    h+='<div class="of"><button type="button" class="x" data-w="ostd">Alles auf Standard</button><button type="button" class="ok" data-w="ook">OK!</button></div></div>';
+    win.innerHTML=h;win.querySelector('.pw').scrollTop=top;}
   function openWin(){
     if(!onIsle()){G.toast('Party-Spiele gibt es auf der Party-Insel. Das Party-Tor steht im Lager.');return false;}
     if(isGuest()){G.toast('Der Gastgeber wählt das Spiel. Du spielst dann von selbst mit.');return false;}
@@ -747,10 +771,14 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
     const b=e.target.closest('[data-w]');if(!b){if(e.target===win)closeWin();return;}
     const a=b.dataset.w;
     if(a==='x')return closeWin();
+    if(a==='back'){drawWin();return;}
+    if(a==='ostd'){const d=data();if(d.opt)delete d.opt[optDef.id];G.save();drawOpt(optDef);return;}
+    if(a.startsWith('o:')){const p=a.split(':'),q=optDef.opts[+p[1]];setOpt(optDef,q.k,q.v[+p[2]][0]);drawOpt(optDef);return;}
+    if(a.startsWith('g:')&&(game(a.slice(2))||{}).opts){drawOpt(game(a.slice(2)));return;}
     if(a.startsWith('sk')){data().skill=+a.slice(2);if(SH.diff)SH.diff.set(+a.slice(2));drawWin();return;}
     hideWin();
     let ok=false;
-    if(a==='rnd')ok=startRandom();else if(a==='ev3')ok=startEvening(3);else if(a==='ev5')ok=startEvening(5);else if(a.startsWith('g:'))ok=start(a.slice(2));
+    if(a==='rnd')ok=startRandom();else if(a==='ev3')ok=startEvening(3);else if(a==='ev5')ok=startEvening(5);else if(a.startsWith('g:'))ok=start(a.slice(2));else if(a==='ook')ok=start(optDef.id);
     if(!ok){if(!PS)modal(false);}
   });
   document.addEventListener('keydown',e=>{if(winOpen&&e.code==='Escape'){e.preventDefault();closeWin();}});
@@ -775,7 +803,7 @@ body.touch #ptWin .gm{min-height:70px}body.touch #ptWin .grid{grid-template-colu
   }
 
   G.shared.party={CFG,GAMES,add,game,data,idx,FIELD,FC,SPOTS,ISLE,PCOL,PRGB,CAM_STAGE,
-    start,startRandom,startEvening,abort,openWin,closeWin,goIsle,goHome,step:tick,ranks,roster,
+    start,startRandom,startEvening,abort,openWin,closeWin,optOf,setOpt,openOpt(id){const d=game(id);if(d&&d.opts&&openWin()){drawOpt(d);return true;}return false;},goIsle,goHome,step:tick,ranks,roster,
     drawZ,drawBot,botCol,hat,ring,moveTo,segBox,pushOut,
     finishNow(){if(PS&&PS.host&&PS.ctx&&PS.ph!=='res'){if(PS.ph!=='play')setPhase('play',0);finishGame();return PS.res;}return PS&&PS.ph==='res'?PS.res:null;},
     skip(){if(PS&&PS.host&&(PS.ph==='intro'||PS.ph==='count'))setPhase('play',0);},

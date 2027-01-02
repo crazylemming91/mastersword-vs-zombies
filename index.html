@@ -303,8 +303,8 @@ body.touch .zt i{width:42px;height:5px}
 <div id="menu" class="overlay">
   <div class="panel">
     <h1>Mastersword <span>vs</span> Zombies</h1>
-    <p class="ver">Alpha 1.3 · Version 44</p>
-    <script>window.MVZ_VERSION='44';/* Versionsnummer: bei jeder neuen Version hochzählen */</script>
+    <p class="ver">Alpha 1.3 · Version 45</p>
+    <script>window.MVZ_VERSION='45';/* Versionsnummer: bei jeder neuen Version hochzählen */</script>
     <p class="sub">Du startest im Lager und hast nur einen Bambus. Besiege Zombies, sammle Münzen und rüste dich aus.</p>
     <div class="setup">
     <div class="rowf">
@@ -1320,7 +1320,7 @@ function drawPlayer(mesh){
 function drawHero(mesh,h){
   const L=h.look||skinLook(0),A=i=>h.armor&&h.armor[i]?hex(AMATS[h.armor[i]-1][1]):null,f=L.g==='f';
   const legC=A(2)||hex(L.pants),bodyC=A(1)||hex(L.shirt),armC=h.xmas?[.85,.16,.15]:hex(L.shirt),shoeC=A(3)||hex(L.shoes),skinC=hex(L.hand||L.skin),k=hex(L.eyes||'#141414');
-  const walk=h.walk||0,sw=h.swing>0?Math.sin(h.swing*Math.PI):0,it=h.item;
+  const walk=h.walk||0,sw=h.swing>0?Math.sin(h.swing*Math.PI):0,it=h.pose&&h.pose.noItem?null:h.item;   /* pose.noItem: nichts in der Hand (mods/wasser.js) */
   const ps=h.pose||null;
   const base=M.mul(M.tr(h.x,h.y+(ps&&ps.dy||0),h.z),M.ry(Math.PI-h.yaw+(ps&&ps.spin||0)));
   for(const sd of[-1,1]){
@@ -2451,10 +2451,12 @@ window.MVZ={G,mod(name,fn){try{fn(G);}catch(e){console.error('Erweiterung '+name
 <script src="mods/zhardcore2.js"></script>
 <script src="mods/party3.js"></script>
 <script src="mods/party3b.js"></script>
+<script src="mods/kampf.js"></script>
 <script src="mods/panzer.js"></script>
 <script src="mods/kart.js"></script>
 <script src="mods/party5.js"></script>
 <script src="mods/party5b.js"></script>
+<script src="mods/wasser.js"></script>
 <script src="mods/diamant.js"></script>
 <script src="mods/hcfx.js"></script>
 <script src="mods/hcwelt.js"></script>
